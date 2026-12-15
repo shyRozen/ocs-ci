@@ -1,18 +1,25 @@
 """
 Periodic scanner for completed OCS-CI test runs with failures.
 
-Scans /mnt/ocsci-jenkins/openshift-clusters/ for j-prefixed directories
-containing JUnit XML results with failures, and triggers log analysis
-via the CLI for each unprocessed run.
+Scans the log server's artifacts URL (read-only, over HTTPS) for j-prefixed
+job directories containing JUnit XML results with failures, and triggers log
+analysis via the CLI for each unprocessed run. A local directory path can be
+given as the scan base instead (for example a mounted copy of the logs).
 
-Designed to run as a cron job on the Jenkins agent (crontab -e):
+Nothing is written to the log server. Reports, AI logs and session transcripts
+go to <hosted root>/<cluster>/<run_id>/. State, lock, history and cache go to
+the state root, which is not served over HTTP (see locations.py).
+
+Designed to run as a cron job (crontab -e):
+    OCSCI_LOG_ANALYSIS_HOSTED_ROOT=/srv/log_analysis/hosted
+    OCSCI_LOG_ANALYSIS_STATE_ROOT=/srv/log_analysis/state
     CLAUDE_CODE_USE_VERTEX=1
     ANTHROPIC_VERTEX_PROJECT_ID=itpc-gcp-core-pe-eng-claude
     CLOUD_ML_REGION=us-east5
     GOOGLE_APPLICATION_CREDENTIALS=/opt/claude/auth/gcp-auth.json
     PATH=/home/jenkins/.local/bin:/usr/local/bin:/usr/bin:/bin
 
-    */5 * * * * cd /home/jenkins/ocs-ci-analysis/ocs-ci && /home/jenkins/ocs-ci-analysis/venv/bin/python -m ocs_ci.utility.log_analysis.integrations.scanner --ocs-ci-path /home/jenkins/ocs-ci-analysis/ocs-ci --no-git-pull >> /mnt/ocsci-jenkins/log_analysis/session_manage/scanner.log 2>&1
+    */5 * * * * cd /home/jenkins/ocs-ci-analysis/ocs-ci && /home/jenkins/ocs-ci-analysis/venv/bin/python -m ocs_ci.utility.log_analysis.integrations.scanner --ocs-ci-path /home/jenkins/ocs-ci-analysis/ocs-ci --no-git-pull >> /srv/log_analysis/state/scanner.log 2>&1
 """
 
 import argparse
@@ -24,23 +31,39 @@ import re
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from urllib.parse import unquote
+
+import requests
+
+from ocs_ci.utility.log_analysis.exceptions import ArtifactFetchError
+from ocs_ci.utility.log_analysis.locations import (
+    hosted_path_to_url,
+    hosted_root,
+    logs_base_url,
+    state_root,
+)
+from ocs_ci.utility.log_analysis.parsers.artifact_fetcher import ArtifactFetcher
+from ocs_ci.utility.log_analysis.reporting.index import cleanup_expired
 
 log = logging.getLogger(__name__)
 
-DEFAULT_SCAN_DIR = "/mnt/ocsci-jenkins/openshift-clusters/"
-DEFAULT_STATE_FILE = "/mnt/ocsci-jenkins/log_analysis/session_manage/scanner_state.json"
+DEFAULT_SCAN_DIR = logs_base_url()
+HTTP_TIMEOUT = 30
+SCAN_THREADS = 16
+DEFAULT_STATE_FILE = os.path.join(state_root(), "scanner_state.json")
 DEFAULT_OCS_CI_PATH = "/opt/ocs-ci-analysis/ocs-ci"
-DEFAULT_HISTORY_BASE = "/mnt/ocsci-jenkins/log_analysis/history_dir"
-DEFAULT_CACHE_BASE = "/mnt/ocsci-jenkins/log_analysis/cache_dir"
+DEFAULT_HISTORY_BASE = os.path.join(state_root(), "history_dir")
+DEFAULT_CACHE_BASE = os.path.join(state_root(), "cache_dir")
 DEFAULT_MAX_BUDGET = 2.00
 DEFAULT_MAX_FAILURES = 70
 DEFAULT_MAX_AGE_DAYS = 7
+DEFAULT_RETENTION_DAYS = 90
 DEFAULT_MAX_RUNS_PER_CYCLE = 5
 DEFAULT_PARALLEL = 3
 DEFAULT_LONG_RUN_HOURS = 3
-DEFAULT_SESSIONS_BASE = "/mnt/ocsci-jenkins/log_analysis/sessions_dir"
-DEFAULT_LOCK_FILE = "/mnt/ocsci-jenkins/log_analysis/session_manage/scanner.lock"
+DEFAULT_LOCK_FILE = os.path.join(state_root(), "scanner.lock")
 DEFAULT_VERSION_FALLBACK = "4_21"
 
 # Directories to scan: j+digit, j-mdr, j-rdr, or containing "anyz"
@@ -48,12 +71,16 @@ _SCAN_DIR_RE = re.compile(r"^j\d|^j-[mr]dr|anyz", re.IGNORECASE)
 # Regex to detect failures/errors in JUnit XML without full parsing
 _FAILURES_RE = re.compile(r'failures="(\d+)"')
 _ERRORS_RE = re.compile(r'errors="(\d+)"')
-# Extract timestamp from directory names like j-xxx_20260315T222624
-_DIR_TIMESTAMP_RE = re.compile(r"_(\d{8}T\d{6})(?:/|$)")
+# Run directory names look like 2026-12-15T07-43-55_24419 (timestamp_build)
+_RUN_DIR_RE = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2})_\d+$")
+# Same timestamp inside a longer path (logs_dir)
+_DIR_TIMESTAMP_RE = re.compile(r"/(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2})_\d+(?:/|$)")
 # Extract rp_ocs_build property value
 _OCS_BUILD_RE = re.compile(
     r'<property\s+name="rp_ocs_build"\s+value="([^"]*)"', re.IGNORECASE
 )
+# Extract run_id property value
+_RUN_ID_RE = re.compile(r'<property\s+name="run_id"\s+value="([^"]*)"', re.IGNORECASE)
 
 
 def load_state(state_file: str) -> dict:
@@ -80,6 +107,61 @@ def save_state(state_file: str, state: dict):
     os.replace(tmp, state_file)
 
 
+_http = requests.Session()
+
+
+def _is_url(path: str) -> bool:
+    return path.startswith(("http://", "https://"))
+
+
+def _read_head(path: str, size: int) -> str:
+    """Read the first `size` bytes of a local file or a URL as text.
+
+    URLs are read with a ranged GET and only the first chunk is consumed.
+    Raises OSError (requests exceptions are OSError subclasses) on failure.
+    """
+    if not _is_url(path):
+        with open(path) as f:
+            return f.read(size)
+    with _http.get(
+        path,
+        headers={"Range": f"bytes=0-{size - 1}"},
+        stream=True,
+        timeout=HTTP_TIMEOUT,
+    ) as resp:
+        resp.raise_for_status()
+        data = next(resp.iter_content(size), b"")
+    return data[:size].decode("utf-8", errors="replace")
+
+
+def _file_exists(path: str) -> bool:
+    """Check that a local file or URL exists."""
+    if not _is_url(path):
+        return os.path.isfile(path)
+    try:
+        return _http.head(path, timeout=HTTP_TIMEOUT, allow_redirects=True).ok
+    except requests.RequestException:
+        return False
+
+
+def _list_entries(fetcher: ArtifactFetcher, path: str) -> list[tuple[str, str, bool]]:
+    """List a directory (local or URL) as (name, path, is_dir) tuples.
+
+    Returns an empty list if the directory cannot be listed.
+    """
+    try:
+        items = fetcher.list_dir(path)
+    except (ArtifactFetchError, OSError) as e:
+        log.debug(f"Cannot list {path}: {e}")
+        return []
+    entries = []
+    for item in items:
+        child = item.rstrip("/")
+        is_dir = item.endswith("/") if _is_url(item) else os.path.isdir(item)
+        entries.append((unquote(os.path.basename(child)), child, is_dir))
+    return entries
+
+
 def has_failures(xml_path: str) -> bool:
     """Quick check if a JUnit XML has failures or errors > 0.
 
@@ -87,8 +169,7 @@ def has_failures(xml_path: str) -> bool:
     parsing the entire file.
     """
     try:
-        with open(xml_path) as f:
-            header = f.read(4096)
+        header = _read_head(xml_path, 4096)
     except OSError:
         return False
 
@@ -108,9 +189,8 @@ def detect_odf_version(xml_path: str) -> str:
     Falls back to DEFAULT_VERSION_FALLBACK if not found.
     """
     try:
-        with open(xml_path) as f:
-            # Properties are near the top; read enough to find them
-            content = f.read(8192)
+        # Properties are near the top; read enough to find them
+        content = _read_head(xml_path, 8192)
     except OSError:
         return DEFAULT_VERSION_FALLBACK
 
@@ -126,14 +206,43 @@ def detect_odf_version(xml_path: str) -> str:
     return DEFAULT_VERSION_FALLBACK
 
 
+def _safe_name(value: str) -> str:
+    """Make a value from the logs or the JUnit XML safe as one path component."""
+    return re.sub(r"[^\w.\-]", "_", value).strip(".") or "unknown"
+
+
+def detect_run_id(xml_path: str) -> str:
+    """Extract the run id from the run_id property in the JUnit XML.
+
+    Falls back to the numeric suffix of the XML file name. The result is safe
+    to use as a directory name.
+    """
+    try:
+        match = _RUN_ID_RE.search(_read_head(xml_path, 8192))
+    except OSError:
+        match = None
+    if match and match.group(1):
+        return _safe_name(match.group(1))
+    return _safe_name(_xml_suffix(xml_path).lstrip("_"))
+
+
 def _get_run_sort_key(run: dict) -> str:
     """Extract timestamp from logs_dir path for oldest-first sorting.
 
-    Parses timestamps like '20260315T222624' from directory names.
+    Parses timestamps like '2026-12-15T07-43-55' from run directory names.
     Falls back to '0' so runs without timestamps sort first.
     """
     match = _DIR_TIMESTAMP_RE.search(run["logs_dir"])
     return match.group(1) if match else "0"
+
+
+def _run_dir_epoch(timestamp: str) -> float:
+    """Convert a run directory timestamp (taken as UTC) to epoch seconds."""
+    return (
+        datetime.strptime(timestamp, "%Y-%m-%dT%H-%M-%S")
+        .replace(tzinfo=timezone.utc)
+        .timestamp()
+    )
 
 
 def find_runs_to_analyze(
@@ -141,8 +250,8 @@ def find_runs_to_analyze(
 ) -> list[dict]:
     """Scan for completed test runs with failures that haven't been processed.
 
-    Directory structure:
-        scan_dir/j-*/j-*_TIMESTAMP/logs/test_results_*.xml
+    scan_dir is the artifacts URL (or a local directory with the same layout):
+        scan_dir/j-*/YYYY-MM-DDTHH-MM-SS_BUILD/logs/test_results_*.xml
 
     Each XML file with failures becomes a separate entry.
     Returns list of dicts with keys: logs_dir, xml_path, version
@@ -155,45 +264,28 @@ def find_runs_to_analyze(
     if max_age_days > 0:
         cutoff_time = time.time() - (max_age_days * 86400)
 
+    fetcher = ArtifactFetcher(scan_dir)
     try:
-        top_entries = os.listdir(scan_dir)
-    except OSError as e:
+        top_entries = fetcher.list_dir(scan_dir)
+    except (ArtifactFetchError, OSError) as e:
         log.error(f"Cannot list scan directory {scan_dir}: {e}")
         return runs
 
-    for cluster_dir_name in top_entries:
-        if not _SCAN_DIR_RE.search(cluster_dir_name):
-            continue
-
-        cluster_path = os.path.join(scan_dir, cluster_dir_name)
-        if not os.path.isdir(cluster_path):
-            continue
-
-        try:
-            run_entries = os.listdir(cluster_path)
-        except OSError:
-            continue
-
-        for run_dir_name in run_entries:
-            run_path = os.path.join(cluster_path, run_dir_name)
-            logs_dir = os.path.join(run_path, "logs")
-            if not os.path.isdir(logs_dir):
+    def scan_cluster(cluster_path: str) -> list[dict]:
+        cluster_runs = []
+        for run_dir_name, run_path, is_dir in _list_entries(fetcher, cluster_path):
+            run_match = _RUN_DIR_RE.match(run_dir_name)
+            if not is_dir or not run_match:
                 continue
 
-            # Skip old runs
-            if cutoff_time > 0:
-                try:
-                    if os.path.getmtime(run_path) < cutoff_time:
-                        continue
-                except OSError:
-                    continue
+            # Skip old runs (age is taken from the run directory name)
+            if cutoff_time > 0 and _run_dir_epoch(run_match.group(1)) < cutoff_time:
+                continue
+
+            logs_dir = run_path + "/logs"
 
             # Find all test_results XML files
-            xml_paths = _find_all_xmls(logs_dir)
-            if not xml_paths:
-                continue
-
-            for xml_path in xml_paths:
+            for xml_path in _find_all_xmls(logs_dir, fetcher):
                 # Already processed or pending?
                 if (
                     xml_path in processed
@@ -205,33 +297,41 @@ def find_runs_to_analyze(
                 if not has_failures(xml_path):
                     continue
 
-                version = detect_odf_version(xml_path)
-                runs.append(
+                cluster_runs.append(
                     {
                         "logs_dir": logs_dir,
                         "xml_path": xml_path,
-                        "version": version,
+                        "version": detect_odf_version(xml_path),
+                        "run_id": detect_run_id(xml_path),
                     }
                 )
+        return cluster_runs
+
+    cluster_paths = [
+        entry.rstrip("/")
+        for entry in top_entries
+        if _SCAN_DIR_RE.search(unquote(os.path.basename(entry.rstrip("/"))))
+    ]
+    # Listings are independent HTTP requests, so scan the jobs in parallel
+    with ThreadPoolExecutor(max_workers=SCAN_THREADS) as pool:
+        for cluster_runs in pool.map(scan_cluster, cluster_paths):
+            runs.extend(cluster_runs)
 
     return runs
 
 
-def _find_all_xmls(logs_dir: str) -> list[str]:
+def _find_all_xmls(logs_dir: str, fetcher: ArtifactFetcher) -> list[str]:
     """Find all *test_results_*.xml files in a logs directory.
 
     Matches both test_results_*.xml and upgrade_test_results_*.xml.
+    Returns file paths (URLs for a remote logs directory), sorted by name.
     """
-    try:
-        candidates = [
-            f
-            for f in os.listdir(logs_dir)
-            if "test_results" in f and f.endswith(".xml")
-        ]
-    except OSError:
-        return []
-
-    return [os.path.join(logs_dir, f) for f in sorted(candidates)]
+    candidates = [
+        (name, path)
+        for name, path, is_dir in _list_entries(fetcher, logs_dir)
+        if not is_dir and "test_results" in name and name.endswith(".xml")
+    ]
+    return [path for _, path in sorted(candidates)]
 
 
 def _xml_suffix(xml_path: str) -> str:
@@ -274,6 +374,23 @@ def git_pull(ocs_ci_path: str):
         log.warning(f"ocs-ci path does not exist: {ocs_ci_path}")
 
 
+def _output_paths(run: dict) -> tuple[str, str, str, str]:
+    """Return (output_dir, report_path, log_path, sessions_dir) for a run.
+
+    Output goes to <hosted root>/<cluster>/<run_id>/, never to the log server.
+    <cluster> is the job directory name in the logs location, which is
+    <scan base>/<cluster>/<run directory>/logs.
+    """
+    cluster = _safe_name(unquote(run["logs_dir"].rstrip("/").split("/")[-3]))
+    output_dir = os.path.join(hosted_root(), cluster, run["run_id"])
+    return (
+        output_dir,
+        os.path.join(output_dir, "ai_analysis_report.html"),
+        os.path.join(output_dir, "ai_analysis.log"),
+        os.path.join(output_dir, "sessions"),
+    )
+
+
 def _build_analysis_cmd(run: dict, args) -> tuple[list[str], str]:
     """Build the CLI command for a run. Returns (cmd, output_path)."""
     logs_dir = run["logs_dir"]
@@ -282,9 +399,7 @@ def _build_analysis_cmd(run: dict, args) -> tuple[list[str], str]:
 
     history_dir = os.path.join(args.history_base, f"{version}_history_dir")
     cache_dir = os.path.join(args.cache_base, f"{version}_cache_dir")
-    sessions_dir = os.path.join(args.sessions_base, f"{version}_sessions_dir")
-    suffix = _xml_suffix(xml_path)
-    output_path = os.path.join(logs_dir, f"ai_analysis_report{suffix}.html")
+    output_dir, output_path, _, sessions_dir = _output_paths(run)
 
     cmd = [
         sys.executable,
@@ -295,7 +410,6 @@ def _build_analysis_cmd(run: dict, args) -> tuple[list[str], str]:
         xml_path,
         "--model",
         "sonnet",
-        "--jslave",
         "--record-history",
         "-v",
         "-f",
@@ -308,6 +422,9 @@ def _build_analysis_cmd(run: dict, args) -> tuple[list[str], str]:
         cache_dir,
         "--sessions-dir",
         sessions_dir,
+        "--evidence-dir",
+        os.path.join(output_dir, "evidence"),
+        "--update-index",
         "--max-budget-usd",
         str(args.max_budget),
         "--max-failures",
@@ -462,6 +579,12 @@ def scan(args):
     # Step 0: Daily state backup
     _backup_state(args.state_file)
 
+    # Remove hosted reports older than the retention period (from the run date)
+    if not args.dry_run:
+        removed = cleanup_expired(hosted_root(), args.retention_days)
+        if removed:
+            log.info(f"Removed {removed} expired report directory(ies)")
+
     # Step 1: Update ocs-ci clone
     if not args.no_git_pull:
         git_pull(args.ocs_ci_path)
@@ -490,7 +613,7 @@ def scan(args):
     new_runs = [r for r in new_runs if r["xml_path"] not in in_progress_xmls]
 
     # Drop pending entries whose XML files no longer exist
-    valid_pending = [r for r in state["pending"] if os.path.isfile(r["xml_path"])]
+    valid_pending = [r for r in state["pending"] if _file_exists(r["xml_path"])]
     if len(valid_pending) < len(state["pending"]):
         dropped = len(state["pending"]) - len(valid_pending)
         log.info(
@@ -522,14 +645,13 @@ def scan(args):
                 version = run["version"]
                 history_dir = os.path.join(args.history_base, f"{version}_history_dir")
                 cache_dir = os.path.join(args.cache_base, f"{version}_cache_dir")
-                sessions_dir = os.path.join(
-                    args.sessions_base, f"{version}_sessions_dir"
-                )
-                suffix = _xml_suffix(run["xml_path"])
+                output_dir, report_path, _, sessions_dir = _output_paths(run)
                 print(f"  {run['logs_dir']}")
                 print(f"    XML:           {os.path.basename(run['xml_path'])}")
                 print(f"    ODF version:   {version}")
-                print(f"    output:        ai_analysis_report{suffix}.html")
+                print(f"    run id:        {run['run_id']}")
+                print(f"    output-dir:    {output_dir}")
+                print(f"    report URL:    {hosted_path_to_url(report_path) or '-'}")
                 print(f"    history-dir:   {history_dir}")
                 print(f"    cache-dir:     {cache_dir}")
                 print(f"    sessions-dir:  {sessions_dir}")
@@ -562,14 +684,15 @@ def scan(args):
     launched = 0
     for run in valid_pending[:to_launch]:
         cmd, output_path = _build_analysis_cmd(run, args)
-        suffix = _xml_suffix(run["xml_path"])
-        log_path = os.path.join(run["logs_dir"], f"ai_analysis{suffix}.log")
+        output_dir, _, log_path, _ = _output_paths(run)
         xml_name = os.path.basename(run["xml_path"])
         log.info(
             f"Launching [{launched + 1}/{to_launch}]: "
             f"{run['logs_dir']} [{xml_name}] (ODF {run['version']})"
         )
         log.info(f"  Live log: {log_path}")
+        log.info(f"  Report URL: {hosted_path_to_url(output_path) or output_path}")
+        os.makedirs(output_dir, exist_ok=True)
         log_fd = open(log_path, "w")
         proc = subprocess.Popen(
             cmd,
@@ -613,7 +736,10 @@ def main(argv=None):
     parser.add_argument(
         "--scan-dir",
         default=DEFAULT_SCAN_DIR,
-        help=f"Base directory to scan (default: {DEFAULT_SCAN_DIR})",
+        help=(
+            "Log server artifacts URL (or a local directory) to scan "
+            f"(default: {DEFAULT_SCAN_DIR}; env OCSCI_LOG_ANALYSIS_LOGS_URL)"
+        ),
     )
     parser.add_argument(
         "--state-file",
@@ -636,15 +762,19 @@ def main(argv=None):
         help=f"Base dir for version-specific cache (default: {DEFAULT_CACHE_BASE})",
     )
     parser.add_argument(
-        "--sessions-base",
-        default=DEFAULT_SESSIONS_BASE,
-        help=f"Base dir for version-specific sessions (default: {DEFAULT_SESSIONS_BASE})",
-    )
-    parser.add_argument(
         "--max-age-days",
         type=int,
         default=DEFAULT_MAX_AGE_DAYS,
         help=f"Only process runs newer than N days (0=no limit, default: {DEFAULT_MAX_AGE_DAYS})",
+    )
+    parser.add_argument(
+        "--retention-days",
+        type=int,
+        default=DEFAULT_RETENTION_DAYS,
+        help=(
+            "Delete hosted reports whose run date is older than N days "
+            f"(0=keep forever, default: {DEFAULT_RETENTION_DAYS})"
+        ),
     )
     parser.add_argument(
         "--max-runs-per-cycle",

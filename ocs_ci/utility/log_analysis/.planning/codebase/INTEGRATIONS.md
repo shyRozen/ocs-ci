@@ -130,7 +130,7 @@ None detected. Log analysis module does not use traditional databases.
   - Runs only on test runs with failures (skips deployment, skips all-pass)
   - Auto-detects log directory from `ocs_ci.framework.config.RUN.log_dir`
   - Generates reports (JSON, Markdown, HTML) in log directory
-  - Converts local `/mnt/ocsci-jenkins/` paths to `http://magna002.ceph.redhat.com/` URLs for Jenkins slave environments
+  - Converts a local path under the hosted root to its HTTPS URL (`OCSCI_LOG_ANALYSIS_HOSTED_URL`); not used by the scanner, which runs the CLI as a subprocess
   - Configuration: Via `LOG_ANALYSIS` section in OCS-CI config
 - **Configuration Options:**
   - `ci_post_hook_enabled`: Enable/disable the hook
@@ -141,13 +141,15 @@ None detected. Log analysis module does not use traditional databases.
   - `ci_report_format`: "json", "markdown", "html", or "all"
 
 ### Hosting / Log Server
-- **Log Server:** HTTP server (Apache/nginx style directory listing)
-- **Default URL Pattern:** `http://magna002.ceph.redhat.com/ocsci-jenkins/`
-- **Local Mount:** `/mnt/ocsci-jenkins/` (on Jenkins slaves)
+- **Log Server (read-only):** HTTPS server with nginx directory listings, no authentication, Range requests supported
+- **Default URL Pattern:** `https://df-qe-jenkins-storage.apps.int.prod-scale-spoke1-dc-rdu3.itup.redhat.com/artifacts/<cluster>/<YYYY-MM-DDTHH-MM-SS>_<build>/logs/` (env `OCSCI_LOG_ANALYSIS_LOGS_URL`)
 - **Features:**
-  - Standard HTTP GET for artifact discovery
-  - Supports both HTTP and HTTPS sources
+  - Standard HTTPS GET for artifact discovery, TLS certificate validation on
   - BeautifulSoup parsing of directory listings
+  - Nothing is written to the log server
+- **Hosted output:** `<hosted root>/<cluster>/<run_id>/` (report, log, `report_meta.json`, `sessions/`, `evidence/`), `index.html` search page and `reports_index.json`, served by a web server over HTTPS; env `OCSCI_LOG_ANALYSIS_HOSTED_ROOT`, `OCSCI_LOG_ANALYSIS_HOSTED_URL`
+- **Scanner state:** `OCSCI_LOG_ANALYSIS_STATE_ROOT` (state, lock, history, cache), not served
+- **Retention:** hosted run directories older than `--retention-days` (default 90) are deleted by the scanner
 
 ## Environment Configuration
 
@@ -168,7 +170,6 @@ None detected. Log analysis module does not use traditional databases.
 - `--sessions-dir`: Session transcripts location
 - `--jira-config`: Path to Jira credentials INI file
 - `--known-issues-file`: Path to YAML file with custom failure patterns
-- `--jslave`: Convert local paths to magna002 HTTP URLs (Jenkins slave mode)
 
 ### OCS-CI Framework Config Integration
 Module integrates with OCS-CI's `ocs_ci.framework.config` for:

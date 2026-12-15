@@ -26,6 +26,8 @@ import subprocess
 import sys
 import time
 
+from ocs_ci.utility.log_analysis.locations import hosted_path_to_url, state_root
+
 logger = logging.getLogger(__name__)
 
 # Upstream bare repo for reading test code from release branches
@@ -53,7 +55,9 @@ class CacheBackfiller:
         self.cache_dir = os.path.expanduser(cache_dir)
         self.upstream_repo = os.path.expanduser(upstream_repo or DEFAULT_UPSTREAM_REPO)
         self.sessions_dir = os.path.expanduser(sessions_dir or DEFAULT_SESSIONS_DIR)
-        self.scanner_state = scanner_state or "/mnt/ocsci-jenkins/log_analysis/session_manage/scanner_state.json"
+        self.scanner_state = scanner_state or os.path.join(
+            state_root(), "scanner_state.json"
+        )
         self.model = model
         self.delay = delay
         self._hash_index = None  # lazy-built: hash -> {test_name, logs_dir, version}
@@ -832,9 +836,11 @@ If no source code is available, use the traceback to identify the file and provi
                 metadata[key] = match.group(1).strip()
 
         # Derive logs_url from logs_dir
-        if logs_dir and "/mnt/ocsci-jenkins/" in logs_dir:
-            rel = logs_dir.replace("/mnt/ocsci-jenkins/", "")
-            metadata["logs_url"] = f"http://magna002.ceph.redhat.com/ocsci-jenkins/{rel}"
+        if logs_dir:
+            if logs_dir.startswith(("http://", "https://")):
+                metadata["logs_url"] = logs_dir
+            elif hosted_path_to_url(logs_dir):
+                metadata["logs_url"] = hosted_path_to_url(logs_dir)
 
         return metadata
 
@@ -1009,7 +1015,7 @@ def main():
     )
     parser.add_argument(
         "--scanner-state",
-        default="/mnt/ocsci-jenkins/log_analysis/session_manage/scanner_state.json",
+        default=os.path.join(state_root(), "scanner_state.json"),
         help="Path to scanner_state.json (maps runs to log dirs)",
     )
     parser.add_argument(

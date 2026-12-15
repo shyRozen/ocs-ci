@@ -2,9 +2,42 @@
 
 ## Prerequisites
 - RHEL/CentOS agent with Python 3.11+
-- NFS mount at `/mnt/ocsci-jenkins/`
+- HTTPS access to the Jenkins log server (read-only, no authentication, no mount needed)
+- A local disk for the hosted output and the scanner state (see "Hosting")
+- A web server on the agent that serves the hosted directory over HTTPS (TLS 1.2+, valid certificate, bound to a specific address, not `0.0.0.0`)
 - Claude CLI installed at `/home/jenkins/.local/bin/claude`
 - GCP service account credentials at `/opt/claude/auth/gcp-auth.json`
+
+## Hosting
+
+Nothing is written to the log server. Output goes to local directories that are set by environment variables:
+
+| Variable | Meaning |
+|----------|---------|
+| `OCSCI_LOG_ANALYSIS_HOSTED_ROOT` | Local directory served over HTTPS (default `~/.ocs-ci/log_analysis/hosted`) |
+| `OCSCI_LOG_ANALYSIS_HOSTED_URL` | Base URL the hosted root is served at. If unset, report links stay empty |
+| `OCSCI_LOG_ANALYSIS_STATE_ROOT` | Local directory for scanner state, lock, history and cache. Not served (default `~/.ocs-ci/log_analysis/state`) |
+| `OCSCI_LOG_ANALYSIS_LOGS_URL` | Log server artifacts URL to scan (default: the `df-qe-jenkins-storage` artifacts URL) |
+
+Layout of the hosted root:
+
+```
+<hosted root>/index.html                      search page
+<hosted root>/reports_index.json              data for the search page
+<hosted root>/<cluster>/<run_id>/ai_analysis_report.html
+<hosted root>/<cluster>/<run_id>/ai_analysis.log
+<hosted root>/<cluster>/<run_id>/report_meta.json
+<hosted root>/<cluster>/<run_id>/sessions/    session transcripts
+<hosted root>/<cluster>/<run_id>/evidence/<test>/<path in must-gather>
+<hosted root>/<cluster>/<run_id>/cache/<hash>.json   copy of the cache records the report links to
+```
+
+Hosted files are world-readable. Must-gather archives are downloaded and extracted into a local cache, then deleted. Only the files that a report quotes as evidence are copied under `evidence/` (each cut at 20 MiB).
+Run directories older than `--retention-days` (default 90, measured from the run date) are deleted at the start of each scan. To run the cleanup on its own:
+
+```bash
+python -m ocs_ci.utility.log_analysis.reporting.index --hosted-root <dir> --retention-days 90
+```
 
 ## 1. Clone ocs-ci
 
@@ -48,6 +81,8 @@ claude -p 'say hello' --max-turns 1
 
 ```bash
 cd /home/jenkins/ocs-ci-analysis/ocs-ci
+OCSCI_LOG_ANALYSIS_HOSTED_ROOT=/srv/log_analysis/hosted \
+OCSCI_LOG_ANALYSIS_STATE_ROOT=/srv/log_analysis/state \
 CLAUDE_CODE_USE_VERTEX=1 \
 ANTHROPIC_VERTEX_PROJECT_ID=itpc-gcp-core-pe-eng-claude \
 CLOUD_ML_REGION=us-east5 \
@@ -62,13 +97,16 @@ GOOGLE_APPLICATION_CREDENTIALS=/opt/claude/auth/gcp-auth.json \
 
 ```bash
 cat <<'EOF' | crontab -
+OCSCI_LOG_ANALYSIS_HOSTED_ROOT=/srv/log_analysis/hosted
+OCSCI_LOG_ANALYSIS_HOSTED_URL=https://<host>/<path>
+OCSCI_LOG_ANALYSIS_STATE_ROOT=/srv/log_analysis/state
 CLAUDE_CODE_USE_VERTEX=1
 ANTHROPIC_VERTEX_PROJECT_ID=itpc-gcp-core-pe-eng-claude
 CLOUD_ML_REGION=us-east5
 GOOGLE_APPLICATION_CREDENTIALS=/opt/claude/auth/gcp-auth.json
 PATH=/home/jenkins/.local/bin:/usr/local/bin:/usr/bin:/bin
 
-*/5 * * * * cd /home/jenkins/ocs-ci-analysis/ocs-ci && /home/jenkins/ocs-ci-analysis/venv/bin/python -m ocs_ci.utility.log_analysis.integrations.scanner --ocs-ci-path /home/jenkins/ocs-ci-analysis/ocs-ci --no-git-pull --parallel 4 >> /mnt/ocsci-jenkins/log_analysis/session_manage/scanner.log 2>&1
+*/5 * * * * cd /home/jenkins/ocs-ci-analysis/ocs-ci && /home/jenkins/ocs-ci-analysis/venv/bin/python -m ocs_ci.utility.log_analysis.integrations.scanner --ocs-ci-path /home/jenkins/ocs-ci-analysis/ocs-ci --no-git-pull --parallel 4 >> /srv/log_analysis/state/scanner.log 2>&1
 EOF
 ```
 
@@ -80,13 +118,14 @@ EOF
 | virtualenv | `/home/jenkins/ocs-ci-analysis/venv` |
 | Claude CLI | `/home/jenkins/.local/bin/claude` |
 | GCP credentials | `/opt/claude/auth/gcp-auth.json` |
-| Scanner log | `/mnt/ocsci-jenkins/log_analysis/session_manage/scanner.log` |
-| State file | `/mnt/ocsci-jenkins/log_analysis/session_manage/scanner_state.json` |
-| Lock file | `/mnt/ocsci-jenkins/log_analysis/session_manage/scanner.lock` |
-| Cache dirs | `/mnt/ocsci-jenkins/log_analysis/cache_dir/{version}_cache_dir/` |
-| History dirs | `/mnt/ocsci-jenkins/log_analysis/history_dir/{version}_history_dir/` |
-| Sessions dirs | `/mnt/ocsci-jenkins/log_analysis/sessions_dir/{version}_sessions_dir/` |
-| Scan target | `/mnt/ocsci-jenkins/openshift-clusters/j*/` |
+| Scanner log | `<state root>/scanner.log` (from the crontab redirect) |
+| State file | `<state root>/scanner_state.json` |
+| Lock file | `<state root>/scanner.lock` |
+| Cache dirs | `<state root>/cache_dir/{version}_cache_dir/` |
+| History dirs | `<state root>/history_dir/{version}_history_dir/` |
+| Must-gather cache | `~/.ocs-ci/must_gather_cache` (symlink it to the state root) |
+| Hosted output | `<hosted root>/<cluster>/<run_id>/` |
+| Scan target | `$OCSCI_LOG_ANALYSIS_LOGS_URL/j*/` (over HTTPS) |
 
 ## Crontab env vars (critical)
 
@@ -101,6 +140,8 @@ These must be in the crontab because cron has a minimal environment:
 ## Scanner defaults
 
 - `--max-age-days 7` - only discover runs from last 7 days (once discovered, they stay in the pending queue regardless of age)
+- `--retention-days 90` - delete hosted reports older than 90 days from the run date (0 disables)
+- `--scan-dir` - log server artifacts URL (default from `OCSCI_LOG_ANALYSIS_LOGS_URL`); a local directory also works
 - `--max-runs-per-cycle 5` - max new workers to launch per cron cycle
 - `--parallel 4` - max concurrent worker processes (production setting)
 - `--long-run-hours 3` - flag workers running longer than 3 hours in `long_run` list
@@ -114,11 +155,9 @@ The scanner tracks each JUnit XML file individually. This supports upgrade runs 
 multiple `test_results_*.xml` files (e.g., tier1 on 4.16, then upgrade and tier1 on 4.17).
 
 - Each XML with failures becomes a separate pending/processed entry
-- State file keys are full XML paths (e.g., `.../logs/test_results_1774030457.xml`)
-- Output files are suffixed with the XML identifier:
-  - `ai_analysis_report_1774030457.html` (report)
-  - `ai_analysis_1774030457.log` (analysis log)
-- The CLI receives `--junit-xml <path>` to analyze a specific XML
+- State file keys are full XML URLs (e.g., `.../logs/test_results_1774030457.xml`)
+- Output goes to `<hosted root>/<cluster>/<run_id>/`, where `run_id` is read from the XML properties
+- The CLI receives `--junit-xml <url>`, `--evidence-dir` and `--update-index` for each run
 - ODF version is detected per-XML from `rp_ocs_build`, so upgrade runs
   use the correct version-specific cache/history for each phase
 
@@ -128,7 +167,7 @@ The scanner uses a non-blocking worker model. Each cron cycle (every 5 min):
 
 1. **Reap** — Check PIDs in `in_progress`. Dead PIDs → move to `processed`.
 2. **Flag** — Workers running > `--long-run-hours` (default 3h) → added to `long_run` list (informational, stays in `in_progress`).
-3. **Discover** — Scan NFS for new XML files with failures.
+3. **Discover** — List the log server over HTTPS for new XML files with failures.
 4. **Launch** — Spawn new worker processes to fill available slots (`--parallel` minus current `in_progress` count).
 5. **Exit** — Save state and release lock. Workers run detached (`start_new_session`).
 
@@ -153,7 +192,7 @@ Entries go through these states: **discovered → pending → in_progress → pr
 - Timestamps use the machine's local timezone
 
 Pending entries whose XML files no longer exist on disk are automatically dropped.
-Per-XML analysis logs are written to `<logs_dir>/ai_analysis_<suffix>.log` for live tailing.
+Analysis logs are written to `<hosted root>/<cluster>/<run_id>/ai_analysis.log` for live tailing.
 
 ## Troubleshooting
 
@@ -165,7 +204,7 @@ Cache poisoned with no-AI entries. Clean with:
 ```bash
 python3 -c "
 import json, os, glob
-for f in glob.glob('/mnt/ocsci-jenkins/log_analysis/cache_dir/*_cache_dir/*.json'):
+for f in glob.glob('/srv/log_analysis/state/cache_dir/*_cache_dir/*.json'):
     with open(f) as fh:
         d = json.load(fh)
     if d.get('analysis', {}).get('category') == 'unknown' and not d.get('analysis', {}).get('root_cause_summary'):
@@ -173,27 +212,27 @@ for f in glob.glob('/mnt/ocsci-jenkins/log_analysis/cache_dir/*_cache_dir/*.json
         print(f'Removed {f}')
 "
 ```
-Then clear state: `echo '{"processed": {}, "pending": []}' > /mnt/ocsci-jenkins/log_analysis/session_manage/scanner_state.json`
+Then clear state: `echo '{"processed": {}, "pending": []}' > /srv/log_analysis/state/scanner_state.json`
 
 ### "Could not load the default credentials"
 `GOOGLE_APPLICATION_CREDENTIALS` not set or file missing. Verify `/opt/claude/auth/gcp-auth.json` exists.
 
 ### Re-analyze specific runs
 Remove the XML path from `"processed"` in the state file. It will be rediscovered (if within `--max-age-days`) and added to the pending queue.
-To re-analyze all: `echo '{"processed": {}, "pending": []}' > /mnt/ocsci-jenkins/log_analysis/session_manage/scanner_state.json`
+To re-analyze all: `echo '{"processed": {}, "pending": []}' > /srv/log_analysis/state/scanner_state.json`
 
 ### Check scanner status
 ```bash
 # Follow scanner log
-tail -f /mnt/ocsci-jenkins/log_analysis/session_manage/scanner.log
+tail -f /srv/log_analysis/state/scanner.log
 
-# Follow a specific run's analysis log (suffix matches the XML timestamp)
-tail -f /mnt/ocsci-jenkins/openshift-clusters/j-xxx/j-xxx_TIMESTAMP/logs/ai_analysis_NNNNNNN.log
+# Follow a specific run's analysis log
+tail -f /srv/log_analysis/hosted/j-xxx/<run_id>/ai_analysis.log
 
 # Summary of state
 python3 -c '
 import json
-with open("/mnt/ocsci-jenkins/log_analysis/session_manage/scanner_state.json") as f:
+with open("/srv/log_analysis/state/scanner_state.json") as f:
     d = json.load(f)
 p = d.get("processed", {})
 done = sum(1 for v in p.values() if v.get("status") == "done")

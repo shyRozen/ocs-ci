@@ -288,7 +288,7 @@
 - AI backends: 
   - Claude Code CLI: uses local `claude` command (no auth needed)
   - Anthropic API: requires `ANTHROPIC_API_KEY` environment variable
-- HTTP logs: verify=False for self-signed certificates (magna002 uses self-signed)
+- HTTPS logs: TLS certificate validation is on (the log server certificate is trusted by the system CA bundle)
 
 **Cost Control:**
 - Known issues bypass AI (free)

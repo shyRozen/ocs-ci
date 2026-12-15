@@ -23,7 +23,7 @@ the must-gather data collected at the time of failure.
 {% if test_log_url %}
 ## Per-Test Log Directory
 The full test log is available at: `{{ test_log_url }}`
-Use `curl -sk` to fetch specific log files if you need more context than the excerpts above.
+Use `curl -s` to fetch specific log files if you need more context than the excerpts above.
 {% endif %}
 
 ## Must-Gather Investigation
@@ -42,7 +42,7 @@ The must-gather has been extracted to the local filesystem. Use `cat`, `head`, `
 **Cluster ID**: `{{ cluster_id }}`
 {% elif mg_type == "http" %}
 ### Access Method: HTTP
-Use `curl -sk` to fetch files from the HTTP server.
+Use `curl -s` to fetch files from the HTTP server.
 
 **OCS must-gather data**: `{{ ocs_mg }}`
 {% if ocp_mg %}
@@ -69,7 +69,7 @@ ceph/                               ← Ceph cluster data
     ...
   must_gather_commands_json_output/  ← Same commands in JSON format
   namespaces/openshift-storage/     ← ODF pods in ceph context
-  logs/                             ← Ceph daemon logs
+  logs/                             ← Ceph command gather logs (gather-<command>-debug.log)
 ceph_logs/                          ← Per-node Ceph logs
   ceph_daemon_log_<node>/
   crash_<node>/
@@ -86,15 +86,21 @@ namespaces/                         ← Kubernetes resources
               current.log           ← Current container log
               previous.log          ← Previous container log (if restarted)
     core/                           ← ConfigMaps, Secrets, Services, PVCs
+      events.yaml                   ← Kubernetes events (KEY DATA)
     apps/                           ← Deployments, StatefulSets
     operators.coreos.com/           ← OLM resources
     oc_output/                      ← oc get output summaries
+      events_yaml                   ← Events in YAML
+      events_get                    ← Events as `oc get events` output
   openshift-operators/
   all/
 noobaa/                             ← NooBaa-specific data
+  logs/openshift-storage/           ← NooBaa pod logs: <pod-name>.log
   namespaces/
   raw_output/
   cluster-scoped-resources/
+gather.logs                         ← Must-gather collection log
+gather-debug.log
 cluster-scoped-resources/           ← Cluster-wide ODF resources
   storage.k8s.io/                   ← StorageClasses, CSI drivers
 csidriver/                          ← CSI driver info
@@ -122,9 +128,9 @@ Based on the traceback, go directly to the relevant data:
 - `cat {{ ocs_mg }}/ceph/must_gather_commands/ceph_health_detail`
 - `cat {{ ocs_mg }}/ceph/must_gather_commands/ceph_osd_tree`
 {% elif mg_type == "http" %}
-- `curl -sk '{{ ocs_mg }}/ceph/must_gather_commands/ceph_status'`
-- `curl -sk '{{ ocs_mg }}/ceph/must_gather_commands/ceph_health_detail'`
-- `curl -sk '{{ ocs_mg }}/ceph/must_gather_commands/ceph_osd_tree'`
+- `curl -s '{{ ocs_mg }}/ceph/must_gather_commands/ceph_status'`
+- `curl -s '{{ ocs_mg }}/ceph/must_gather_commands/ceph_health_detail'`
+- `curl -s '{{ ocs_mg }}/ceph/must_gather_commands/ceph_osd_tree'`
 {% endif %}
 
 **Pod/operator failures** → Check pod logs:
@@ -132,22 +138,24 @@ Based on the traceback, go directly to the relevant data:
 - `ls {{ ocs_mg }}/namespaces/openshift-storage/pods/` — find the pod
 - `tail -100 <pod>/<container>/<container>/logs/current.log` — container log
 {% elif mg_type == "http" %}
-- `curl -sk '{{ ocs_mg }}/namespaces/openshift-storage/pods/'` — find the pod
-- `curl -sk '<pod-url>/<container>/<container>/logs/current.log' | tail -100`
+- `curl -s '{{ ocs_mg }}/namespaces/openshift-storage/pods/'` — find the pod
+- `curl -s '<pod-url>/<container>/<container>/logs/current.log' | tail -100`
 {% endif %}
 
 **NooBaa issues** → Check noobaa-specific data:
 {% if mg_type == "local" %}
 - `ls {{ ocs_mg }}/noobaa/` — NooBaa diagnostics
+- `ls {{ ocs_mg }}/noobaa/logs/openshift-storage/` — NooBaa pod logs (`<pod-name>.log`)
 {% elif mg_type == "http" %}
-- `curl -sk '{{ ocs_mg }}/noobaa/'` — NooBaa diagnostics
+- `curl -s '{{ ocs_mg }}/noobaa/'` — NooBaa diagnostics
+- `curl -s '{{ ocs_mg }}/noobaa/logs/openshift-storage/'` — NooBaa pod logs (`<pod-name>.log`)
 {% endif %}
 
 **CSI/PVC issues** → Check:
 {% if mg_type == "local" %}
 - `ls {{ ocs_mg }}/cluster-scoped-resources/storage.k8s.io/`
 {% elif mg_type == "http" %}
-- `curl -sk '{{ ocs_mg }}/cluster-scoped-resources/storage.k8s.io/'`
+- `curl -s '{{ ocs_mg }}/cluster-scoped-resources/storage.k8s.io/'`
 {% endif %}
 
 {% if ui_logs %}
@@ -158,7 +166,7 @@ This is a **UI test**. DOM snapshots and screenshots are available:
 - **Screenshots**: `{{ ui_logs.screenshots_url }}/`
 {% if ui_logs.screenshot_files %}  Files: {{ ui_logs.screenshot_files | join(', ') }}{% endif %}
 
-Use `curl -sk` to fetch DOM HTML files for error messages or UI state at the time of failure.
+Use `curl -s` to fetch DOM HTML files for error messages or UI state at the time of failure.
 {% endif %}
 
 ### Efficiency Rules
@@ -181,9 +189,9 @@ Use `curl -sk` to fetch DOM HTML files for error messages or UI state at the tim
    **IMPORTANT**: Use the FULL relative path from the must-gather root for `<source_file_path>`,
    not just the filename. This is critical for evidence links to work.
    Examples:
-   - `Ceph cluster has degraded OSDs causing I/O failures — ceph/ceph_health_detail: 'HEALTH_WARN 1 osds down; Degraded data redundancy: 24/72 objects degraded'`
-   - `NooBaa block store failing to verify replicated blocks — noobaa/namespaces/openshift-storage/pods/noobaa-core-0/current.log: 'Block data must be a buffer' (27069 occurrences)`
-   - `BackingStore secret was deleted during test execution — namespaces/all/namespaces/openshift-storage/events.yaml: 'BackingStore Secret "secret-cldmgr-aws-..." not found or deleted'`
+   - `Ceph cluster has degraded OSDs causing I/O failures — ceph/must_gather_commands/ceph_health_detail: 'HEALTH_WARN 1 osds down; Degraded data redundancy: 24/72 objects degraded'`
+   - `NooBaa block store failing to verify replicated blocks — noobaa/logs/openshift-storage/noobaa-core-0.log: 'Block data must be a buffer' (27069 occurrences)`
+   - `BackingStore secret was deleted during test execution — namespaces/openshift-storage/core/events.yaml: 'BackingStore Secret "secret-cldmgr-aws-..." not found or deleted'`
    Always include both your analysis AND the real log text you found.
 4. Classify the failure into exactly ONE category:
 

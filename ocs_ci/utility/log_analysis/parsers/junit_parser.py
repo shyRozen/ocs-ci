@@ -13,6 +13,39 @@ from ocs_ci.utility.log_analysis.models import TestResult, TestStatus
 logger = logging.getLogger(__name__)
 
 
+def build_log_subpath(classname: str, test_name: str) -> str:
+    """
+    Build the per-test log path relative to the ocs-ci-logs-<run_id> directory.
+
+    Classname example:
+        tests.functional.z_cluster.test_ceph_default_values_check.TestCephDefaultValuesCheck
+    Path:
+        tests/functional/z_cluster/test_ceph_default_values_check.py/TestCephDefaultValuesCheck/{test_name}/logs
+
+    The class name starts with an uppercase letter and marks the boundary
+    between the module path and the class. Module-level tests (no class) end
+    at the module, which gets the .py suffix.
+
+    Returns:
+        The relative path, or '' if the classname has no module part.
+    """
+    parts = classname.split(".") if classname else []
+    module_parts = []
+    class_parts = []
+    for i, part in enumerate(parts):
+        if part and part[0].isupper():
+            class_parts = parts[i:]
+            break
+        module_parts.append(part)
+    if not module_parts:
+        return ""
+
+    module_parts[-1] = module_parts[-1] + ".py"
+    # Sanitize parameterized test name: [ -> -, ] -> removed
+    log_name = test_name.replace("[", "-").replace("]", "")
+    return "/".join(module_parts + class_parts + [log_name, "logs"])
+
+
 class JUnitResultParser:
     """Parse JUnit XML files produced by ocs-ci pytest runs."""
 
@@ -129,41 +162,13 @@ class JUnitResultParser:
         polarion_id = case_props.get("polarion-testcase-id")
 
         # Construct log path from suite properties if available
-        # Classname example:
-        #   tests.functional.z_cluster.test_ceph_default_values_check.TestCephDefaultValuesCheck
-        # Filesystem path:
-        #   tests/functional/z_cluster/test_ceph_default_values_check.py/TestCephDefaultValuesCheck/{test_name}/logs
         log_path = None
         logs_url = suite_props.get("logs-url")
         run_id = suite_props.get("run_id")
         if logs_url and run_id:
-            parts = classname.split(".")
-            # Find the boundary between module path and class name:
-            # the class name starts with an uppercase letter
-            module_parts = []
-            class_parts = []
-            for i, part in enumerate(parts):
-                if part and part[0].isupper():
-                    class_parts = parts[i:]
-                    break
-                module_parts.append(part)
-            if module_parts:
-                # Add .py to the last module part (the filename)
-                module_parts[-1] = module_parts[-1] + ".py"
-                module_path = "/".join(module_parts)
-                class_path = "/".join(class_parts)
-                # Sanitize parameterized test name: [ -> -, ] -> removed
-                log_name = name.replace("[", "-").replace("]", "")
-                if class_path:
-                    log_path = (
-                        f"{logs_url.rstrip('/')}/ocs-ci-logs-{run_id}"
-                        f"/{module_path}/{class_path}/{log_name}/logs"
-                    )
-                else:
-                    log_path = (
-                        f"{logs_url.rstrip('/')}/ocs-ci-logs-{run_id}"
-                        f"/{module_path}/{log_name}/logs"
-                    )
+            subpath = build_log_subpath(classname, name)
+            if subpath:
+                log_path = f"{logs_url.rstrip('/')}/ocs-ci-logs-{run_id}/{subpath}"
 
         return TestResult(
             classname=classname,

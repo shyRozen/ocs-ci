@@ -1,0 +1,242 @@
+"""
+Report index for the hosted analysis reports.
+
+Each analysed run gets a ``report_meta.json`` next to its report
+(``<hosted root>/<cluster>/<run_id>/``). All of them are collected in
+``<hosted root>/reports_index.json``, which the static page ``index.html``
+loads to let people search for a report. The index can always be rebuilt from
+the ``report_meta.json`` files, so it never has to be parsed back from HTML.
+
+Rebuild the index and install the page (optionally remove expired reports first):
+    python -m ocs_ci.utility.log_analysis.reporting.index [--hosted-root DIR] [--retention-days N]
+"""
+
+import argparse
+import fcntl
+import glob
+import json
+import logging
+import os
+import re
+import shutil
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+
+from ocs_ci.utility.log_analysis.locations import hosted_root
+
+logger = logging.getLogger(__name__)
+
+INDEX_NAME = "reports_index.json"
+PAGE_NAME = "index.html"
+META_NAME = "report_meta.json"
+REPORT_NAME = "ai_analysis_report.html"
+# Not named *.html: MANIFEST.in excludes *.html from source distributions
+PAGE_SOURCE = os.path.join(os.path.dirname(__file__), "static", PAGE_NAME + ".tmpl")
+
+# Run directory names on the log server: 2026-12-15T07-43-55_24419
+_BUILD_RE = re.compile(r"/\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}_(\d+)(?:/|$)")
+
+
+def build_entry(run_analysis, output_path: str, source: str = "") -> dict:
+    """Build the index entry for an analysed run.
+
+    The cluster and run id are the two directories above the report, as
+    written by the scanner (<hosted root>/<cluster>/<run_id>/<report>).
+
+    Raises ValueError if the report is not at that place under the hosted root.
+    """
+    rel = os.path.relpath(os.path.abspath(output_path), hosted_root())
+    parts = rel.split(os.sep)
+    if len(parts) != 3 or parts[0] == "..":
+        raise ValueError(
+            f"{output_path} is not <hosted root>/<cluster>/<run_id>/<report>"
+        )
+    cluster, run_id, _ = parts
+
+    meta = run_analysis.run_metadata
+    build = _BUILD_RE.search(source or "")
+    return {
+        "cluster": cluster,
+        "run_id": run_id,
+        "build": build.group(1) if build else "",
+        "run_date": meta.run_timestamp or "",
+        "ocs_version": meta.ocs_build or meta.ocs_version or "",
+        "ocp_version": meta.ocp_version or "",
+        "platform": meta.platform or "",
+        "total": run_analysis.total_tests,
+        "failed": run_analysis.failed,
+        "errors": run_analysis.error,
+        "categories": dict(
+            Counter(fa.category.value for fa in run_analysis.failure_analyses)
+        ),
+        "report": "/".join(parts),
+        "analyzed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+
+
+def _write_json_atomic(path: str, data) -> None:
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, separators=(",", ":"))
+    os.replace(tmp, path)
+
+
+def _read_index(index_path: str) -> list:
+    try:
+        with open(index_path) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return []
+    return data if isinstance(data, list) else []
+
+
+def install_page(root: str) -> None:
+    """Copy the search page to the hosted root if it is missing or outdated."""
+    target = os.path.join(root, PAGE_NAME)
+    with open(PAGE_SOURCE, "rb") as f:
+        wanted = f.read()
+    try:
+        with open(target, "rb") as f:
+            if f.read() == wanted:
+                return
+    except OSError:
+        pass
+    tmp = f"{target}.{os.getpid()}.tmp"
+    shutil.copyfile(PAGE_SOURCE, tmp)
+    os.replace(tmp, target)
+
+
+def update_index(root: str, entry: dict) -> None:
+    """Write the entry's meta file and add it to the index.
+
+    An entry for the same report replaces the earlier one. Several analyses
+    may finish at the same time, so the index is updated under a lock and
+    replaced atomically.
+    """
+    report_dir = os.path.join(root, os.path.dirname(entry["report"]))
+    os.makedirs(report_dir, exist_ok=True)
+    _write_json_atomic(os.path.join(report_dir, META_NAME), entry)
+
+    with open(os.path.join(root, f".{INDEX_NAME}.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        index_path = os.path.join(root, INDEX_NAME)
+        entries = [
+            e for e in _read_index(index_path) if e.get("report") != entry["report"]
+        ]
+        entries.append(entry)
+        _write_json_atomic(index_path, entries)
+    install_page(root)
+
+
+def rebuild_index(root: str) -> int:
+    """Rebuild the index from the report_meta.json files. Returns the count."""
+    os.makedirs(root, exist_ok=True)
+    with open(os.path.join(root, f".{INDEX_NAME}.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        entries = []
+        for path in sorted(glob.glob(os.path.join(root, "*", "*", META_NAME))):
+            try:
+                with open(path) as f:
+                    entry = json.load(f)
+            except (OSError, ValueError) as e:
+                logger.warning(f"Skipping unreadable {path}: {e}")
+                continue
+            if os.path.isfile(os.path.join(os.path.dirname(path), REPORT_NAME)):
+                entries.append(entry)
+        _write_json_atomic(os.path.join(root, INDEX_NAME), entries)
+    install_page(root)
+    return len(entries)
+
+
+def _entry_date(report_dir: str) -> datetime:
+    """Date a run directory is measured from, as a UTC datetime.
+
+    This is the run date from the JUnit file (report_meta.json). A directory
+    without it (for example an analysis that failed) uses its modified time.
+    """
+    try:
+        with open(os.path.join(report_dir, META_NAME)) as f:
+            run_date = json.load(f).get("run_date", "")
+        parsed = datetime.fromisoformat(run_date)
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    except (OSError, ValueError, AttributeError):
+        return datetime.fromtimestamp(os.path.getmtime(report_dir), timezone.utc)
+
+
+def _is_run_dir(path: str) -> bool:
+    """Only directories this tool wrote are ever removed."""
+    return os.path.isdir(path) and any(
+        os.path.exists(os.path.join(path, name))
+        for name in (META_NAME, REPORT_NAME, "ai_analysis.log")
+    )
+
+
+def cleanup_expired(root: str, retention_days: int, now: datetime = None) -> int:
+    """Remove hosted run directories older than retention_days.
+
+    Age is measured from the run date, not from the analysis time. Removed
+    runs are also taken out of the index, and empty cluster directories are
+    removed. Returns the number of run directories removed.
+    """
+    if retention_days <= 0 or not os.path.isdir(root):
+        return 0
+    cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=retention_days)
+    removed = []
+    with open(os.path.join(root, f".{INDEX_NAME}.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for cluster in sorted(os.listdir(root)):
+            cluster_dir = os.path.join(root, cluster)
+            if cluster.startswith(".") or not os.path.isdir(cluster_dir):
+                continue
+            for run_id in sorted(os.listdir(cluster_dir)):
+                run_dir = os.path.join(cluster_dir, run_id)
+                if not _is_run_dir(run_dir) or _entry_date(run_dir) >= cutoff:
+                    continue
+                try:
+                    shutil.rmtree(run_dir)
+                except OSError as e:
+                    logger.warning(f"Failed to remove {run_dir}: {e}")
+                    continue
+                removed.append(f"{cluster}/{run_id}/")
+                logger.info(f"Removed expired report directory {run_dir}")
+            try:
+                os.rmdir(cluster_dir)  # only succeeds when empty
+            except OSError:
+                pass
+        if removed:
+            index_path = os.path.join(root, INDEX_NAME)
+            entries = [
+                e
+                for e in _read_index(index_path)
+                if not str(e.get("report", "")).startswith(tuple(removed))
+            ]
+            _write_json_atomic(index_path, entries)
+    return len(removed)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="rebuild-report-index",
+        description="Rebuild reports_index.json and install index.html",
+    )
+    parser.add_argument(
+        "--hosted-root",
+        default=None,
+        help="Hosted root directory (default: OCSCI_LOG_ANALYSIS_HOSTED_ROOT)",
+    )
+    parser.add_argument(
+        "--retention-days",
+        type=int,
+        default=0,
+        help="First delete reports whose run date is older than N days (default: off)",
+    )
+    args = parser.parse_args(argv)
+    root = os.path.abspath(args.hosted_root) if args.hosted_root else hosted_root()
+    if args.retention_days > 0:
+        print(f"Removed {cleanup_expired(root, args.retention_days)} expired report(s)")
+    count = rebuild_index(root)
+    print(f"Indexed {count} report(s) in {os.path.join(root, INDEX_NAME)}")
+
+
+if __name__ == "__main__":
+    main()

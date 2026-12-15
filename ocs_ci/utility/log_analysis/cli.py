@@ -5,21 +5,29 @@ Usage:
     analyze-logs <source> [options]
 
 Examples:
-    analyze-logs http://magna002.ceph.redhat.com/ocsci-jenkins/.../logs/
+    analyze-logs https://df-qe-jenkins-storage.../artifacts/<job>/<run>/logs/
     analyze-logs /tmp/ocs-ci-logs-1234567/ -f json -o analysis.json
-    analyze-logs http://magna002.../logs/ --known-issues-only
+    analyze-logs https://df-qe-jenkins-storage.../logs/ --known-issues-only
 """
 
 import argparse
 import logging
-import os
 import sys
-import urllib3
 
 from ocs_ci.utility.log_analysis import analyze_run
+from ocs_ci.utility.log_analysis.locations import hosted_path_to_url, hosted_root
+from ocs_ci.utility.log_analysis.reporting.index import build_entry, update_index
 from ocs_ci.utility.log_analysis.reporting.report_builder import ReportBuilder
 
 logger = logging.getLogger(__name__)
+
+
+def _update_report_index(run_analysis, output_path, source):
+    """Add the written report to the hosted index (a failure only warns)."""
+    try:
+        update_index(hosted_root(), build_entry(run_analysis, output_path, source))
+    except (OSError, ValueError) as e:
+        logger.warning(f"Report index not updated: {e}")
 
 
 def main(argv=None):
@@ -130,11 +138,20 @@ def main(argv=None):
         help="Directory for recorded session transcripts (default: ~/.ocs-ci/recorded_sessions)",
     )
     parser.add_argument(
-        "--jslave",
+        "--evidence-dir",
+        default=None,
+        help=(
+            "Copy the must-gather files quoted as evidence to this directory "
+            "(it should be under the hosted root) so report links keep working "
+            "after the extracted must-gather is deleted"
+        ),
+    )
+    parser.add_argument(
+        "--update-index",
         action="store_true",
         help=(
-            "Running on Jenkins slave: translate session file paths to "
-            "magna002 HTTP URLs in reports"
+            "After writing the report (-o, at <hosted root>/<cluster>/<run_id>/), "
+            "add it to the hosted reports index used by the search page"
         ),
     )
     parser.add_argument(
@@ -206,9 +223,6 @@ def main(argv=None):
     logging.getLogger("atlassian").setLevel(logging.WARNING)
     logging.getLogger("urllib3").setLevel(logging.WARNING)
 
-    # Suppress urllib3 InsecureRequestWarning for self-signed certs
-    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
     if args.known_issues_only:
         args.ai_backend = "none"
 
@@ -226,10 +240,8 @@ def main(argv=None):
         }
         ocsci_config.AUTH["jira"] = jira_auth
 
-    # Compute sessions_url when running on Jenkins slave
-    sessions_url = None
-    if args.jslave:
-        sessions_url = _magna_url(args.sessions_dir or "")
+    # Session links are URLs when the sessions dir is under the hosted root
+    sessions_url = hosted_path_to_url(args.sessions_dir or "") or None
 
     try:
         # Run analysis
@@ -257,7 +269,7 @@ def main(argv=None):
             bug_details_dir=args.bug_details_dir,
             ocs_ci_repo=args.ocs_ci_repo,
             keep_mg=args.keep_mg,
-            jslave=args.jslave,
+            evidence_dir=args.evidence_dir,
         )
 
         # Generate report
@@ -269,6 +281,8 @@ def main(argv=None):
             with open(args.output, "w") as f:
                 f.write(report)
             logger.info(f"Report written to {args.output}")
+            if args.update_index:
+                _update_report_index(run_analysis, args.output, args.source)
         else:
             print(report)
 
@@ -399,18 +413,6 @@ def trends_main(argv=None):
     except Exception as e:
         logger.error(f"Trend analysis failed: {e}", exc_info=args.verbose)
         sys.exit(1)
-
-
-MAGNA_MOUNT = "/mnt/ocsci-jenkins/"
-MAGNA_HTTP = "http://magna002.ceph.redhat.com/ocsci-jenkins/"
-
-
-def _magna_url(local_path: str) -> str:
-    """Convert a /mnt/ocsci-jenkins/ path to its magna002 HTTP equivalent."""
-    expanded = os.path.expanduser(local_path) if local_path else ""
-    if expanded.startswith(MAGNA_MOUNT):
-        return MAGNA_HTTP + expanded[len(MAGNA_MOUNT) :]
-    return ""
 
 
 if __name__ == "__main__":

@@ -52,7 +52,6 @@ class ArtifactFetcher:
     def session(self):
         if self._session is None:
             self._session = requests.Session()
-            self._session.verify = False
         return self._session
 
     def discover(self) -> ArtifactManifest:

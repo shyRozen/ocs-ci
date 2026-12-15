@@ -208,7 +208,7 @@ def analyze_run(source, ai_backend="claude-code", known_issues_only=False, **kwa
         bug_details_dir=kwargs.get("bug_details_dir"),
         ocs_ci_repo=kwargs.get("ocs_ci_repo"),
         keep_mg=kwargs.get("keep_mg", False),
-        jslave=kwargs.get("jslave", False),
+        evidence_dir=kwargs.get("evidence_dir"),
     )
 
     failure_analyses = classifier.classify_failures(

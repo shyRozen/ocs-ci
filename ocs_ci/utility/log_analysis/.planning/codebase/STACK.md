@@ -178,7 +178,7 @@ Defined in `pyproject.toml` under `[project.scripts]`
 - **Template-Based Prompts**: AI backends use Jinja2 templates from `ocs_ci/utility/log_analysis/ai/prompt_templates/` for structured prompts
 - **Caching Layer**: Analysis results cached with TTL to avoid redundant AI calls
 - **Known Issues Matcher**: Regex-based pattern matching as fallback for AI
-- **URL Translation**: Support for converting `/mnt/ocsci-jenkins/` paths to `http://magna002.ceph.redhat.com/ocsci-jenkins/` HTTP URLs
+- **Hosted Output**: Reports are written under a local hosted root (`locations.py`, env `OCSCI_LOG_ANALYSIS_HOSTED_ROOT`) and `hosted_path_to_url()` converts a local path under it to its HTTPS URL (env `OCSCI_LOG_ANALYSIS_HOSTED_URL`)
 
 ---
 

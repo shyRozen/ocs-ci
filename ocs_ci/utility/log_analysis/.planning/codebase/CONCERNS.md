@@ -4,8 +4,9 @@
 
 ## High Priority
 
-### SSL/TLS Certificate Verification Disabled
-- **Issue:** HTTP requests disable certificate verification (`session.verify = False`)
+### SSL/TLS Certificate Verification Disabled (resolved)
+- **Status:** Resolved. Certificate verification is on for all log-server requests.
+- **Original issue:** HTTP requests disabled certificate verification (`session.verify = False`)
 - **Files:** 
   - `ocs_ci/utility/log_analysis/parsers/artifact_fetcher.py:55`
   - `ocs_ci/utility/log_analysis/analysis/failure_classifier.py:365`

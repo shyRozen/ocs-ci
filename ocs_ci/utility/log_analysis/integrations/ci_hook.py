@@ -62,13 +62,14 @@ def pytest_sessionfinish(session, exitstatus):
 
     try:
         from ocs_ci.utility.log_analysis import analyze_run
+        from ocs_ci.utility.log_analysis.locations import hosted_path_to_url
         from ocs_ci.utility.log_analysis.reporting.report_builder import ReportBuilder
 
-        # Compute sessions_url for magna002 HTTP links
+        # Compute sessions_url for hosted HTTP links
         sessions_dir = la_config.get("sessions_dir")
         sessions_url = la_config.get("sessions_url")
         if not sessions_url and sessions_dir:
-            sessions_url = _magna_url(sessions_dir)
+            sessions_url = hosted_path_to_url(sessions_dir)
 
         # Run analysis using the local log directory
         run_analysis = analyze_run(
@@ -93,8 +94,8 @@ def pytest_sessionfinish(session, exitstatus):
         builder = ReportBuilder()
         report_format = la_config.get("ci_report_format", "all")
 
-        # Convert log_dir to magna HTTP URL for report links
-        log_dir_url = _magna_url(log_dir) or log_dir
+        # Convert log_dir to hosted HTTP URL for report links
+        log_dir_url = hosted_path_to_url(log_dir) or log_dir
         if not log_dir_url.endswith("/"):
             log_dir_url += "/"
 
@@ -184,18 +185,6 @@ def _is_deployment_run(session) -> bool:
 
     log.info(f"Marker expression '{marker_expr}' has no test markers")
     return True
-
-
-_MAGNA_MOUNT = "/mnt/ocsci-jenkins/"
-_MAGNA_HTTP = "http://magna002.ceph.redhat.com/ocsci-jenkins/"
-
-
-def _magna_url(local_path: str) -> str:
-    """Convert a /mnt/ocsci-jenkins/ path to its magna002 HTTP equivalent."""
-    expanded = os.path.expanduser(local_path) if local_path else ""
-    if expanded.startswith(_MAGNA_MOUNT):
-        return _MAGNA_HTTP + expanded[len(_MAGNA_MOUNT) :]
-    return ""
 
 
 def _find_junit_xml(log_dir: str) -> str:

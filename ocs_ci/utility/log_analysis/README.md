@@ -24,19 +24,19 @@ The module is invoked via `python -m ocs_ci.utility.log_analysis.cli` from withi
 ```bash
 # Full AI analysis (uses Claude Code CLI, no API key needed)
 python -m ocs_ci.utility.log_analysis.cli \
-  "http://magna002.ceph.redhat.com/ocsci-jenkins/openshift-clusters/j043vu6mlvt33t1/j043vu6mlvt33t1_20260122T042132/logs/" \
+  "https://df-qe-jenkins-storage.apps.int.prod-scale-spoke1-dc-rdu3.itup.redhat.com/artifacts/j095gism1c33t1/2026-11-16T07-32-54_23985/logs/" \
   --model sonnet --no-jira \
   -o analysis_report.md
 
 # Save as JSON
 python -m ocs_ci.utility.log_analysis.cli \
-  "http://magna002.ceph.redhat.com/ocsci-jenkins/openshift-clusters/j043vu6mlvt33t1/j043vu6mlvt33t1_20260122T042132/logs/" \
+  "https://df-qe-jenkins-storage.apps.int.prod-scale-spoke1-dc-rdu3.itup.redhat.com/artifacts/j095gism1c33t1/2026-11-16T07-32-54_23985/logs/" \
   --model sonnet --no-jira \
   -f json -o analysis_report.json
 
 # Fast mode: regex-only, no AI, no cost
 python -m ocs_ci.utility.log_analysis.cli \
-  "http://magna002.ceph.redhat.com/ocsci-jenkins/openshift-clusters/j043vu6mlvt33t1/j043vu6mlvt33t1_20260122T042132/logs/" \
+  "https://df-qe-jenkins-storage.apps.int.prod-scale-spoke1-dc-rdu3.itup.redhat.com/artifacts/j095gism1c33t1/2026-11-16T07-32-54_23985/logs/" \
   --known-issues-only --no-jira
 
 # Local log directory works too
@@ -48,15 +48,15 @@ python -m ocs_ci.utility.log_analysis.cli /tmp/ocs-ci-logs-1234567/
 ```bash
 # Record each run to the history store (add --record-history to any analysis)
 python -m ocs_ci.utility.log_analysis.cli \
-  "http://magna002.ceph.redhat.com/ocsci-jenkins/openshift-clusters/j014vu6lvt33t1/j014vu6lvt33t1_20260105T024909/logs/" \
+  "<logs URL of an earlier run>" \
   --known-issues-only --no-jira --record-history
 
 python -m ocs_ci.utility.log_analysis.cli \
-  "http://magna002.ceph.redhat.com/ocsci-jenkins/openshift-clusters/j015vu6lvt33t1/j015vu6lvt33t1_20260113T050552/logs/" \
+  "<logs URL of another run>" \
   --known-issues-only --no-jira --record-history
 
 python -m ocs_ci.utility.log_analysis.cli \
-  "http://magna002.ceph.redhat.com/ocsci-jenkins/openshift-clusters/j043vu6mlvt33t1/j043vu6mlvt33t1_20260122T042132/logs/" \
+  "https://df-qe-jenkins-storage.apps.int.prod-scale-spoke1-dc-rdu3.itup.redhat.com/artifacts/j095gism1c33t1/2026-11-16T07-32-54_23985/logs/" \
   --model sonnet --no-jira --record-history \
   -o analysis_report.md
 
@@ -79,7 +79,7 @@ trends_main(['-f', 'json', '-o', 'trends_report.json'])
 from ocs_ci.utility.log_analysis import analyze_run
 
 result = analyze_run(
-    source="http://magna002.ceph.redhat.com/ocsci-jenkins/openshift-clusters/j043vu6mlvt33t1/j043vu6mlvt33t1_20260122T042132/logs/",
+    source="https://df-qe-jenkins-storage.apps.int.prod-scale-spoke1-dc-rdu3.itup.redhat.com/artifacts/j095gism1c33t1/2026-11-16T07-32-54_23985/logs/",
     ai_backend="claude-code",  # or "anthropic" or "none"
     model="sonnet",
     no_jira=True,
@@ -109,7 +109,7 @@ for fa in result.failure_analyses:
 
 ### The Analysis Pipeline
 
-**Step 1: Parse.** The module fetches artifacts from the log directory (supports both HTTP URLs like `magna002.ceph.redhat.com` and local paths). It parses JUnit XML for test results, the run config YAML for environment metadata (platform, OCS version, etc.), and per-test log files for additional error context. Log excerpts are filtered to remove noise lines (YAML field names like `error_count:`, `warning_count:` that falsely match ERROR/WARNING patterns).
+**Step 1: Parse.** The module fetches artifacts from the log directory (an HTTPS URL on the Jenkins log server, read-only with TLS certificate validation, or a local path). It parses JUnit XML for test results, the run config YAML for environment metadata (platform, OCS version, etc.), and per-test log files for additional error context. Log excerpts are filtered to remove noise lines (YAML field names like `error_count:`, `warning_count:` that falsely match ERROR/WARNING patterns).
 
 **Step 2: Classify.** Each failure goes through a three-tier classification pipeline:
 
@@ -136,7 +136,7 @@ Evidence entries include both the AI's interpretation and the actual log line th
 Ceph cluster has degraded OSDs — ceph_health_detail: 'HEALTH_WARN 1 osds down; Degraded data redundancy'
 ```
 
-When evidence links are available (via `--jslave` or `--keep-mg`), each evidence card in the HTML report includes a clickable link to the referenced must-gather file.
+When evidence links are available, each evidence card in the HTML report includes a clickable link to the referenced must-gather file. With `--evidence-dir <dir>` (under the hosted root), the files that are quoted as evidence are copied to `<dir>/<test>/<path in must-gather>` (each cut at 20 MiB) and the extracted must-gather is deleted, so the links keep working. With `--keep-mg`, the extracted must-gather is kept instead. When the must-gather is already extracted on the log server, the report links to it there.
 
 This produces significantly more accurate classifications because Claude can correlate the traceback with the actual cluster state at the time of failure. Agentic calls are slower (3-10 minutes) and cost more (~$0.50-$1.50 per failure) but provide evidence-based root cause analysis with quoted log lines.
 
@@ -233,8 +233,9 @@ python -m ocs_ci.utility.log_analysis.cli <source> [options]
 | `--cache-ttl` | `720` | Cache time-to-live in hours (default: 30 days) |
 | `--known-issues-file` | none | Path to YAML file with additional known issue patterns |
 | `--sessions-dir` | `~/.ocs-ci/recorded_sessions` | Directory for recorded session transcripts |
-| `--jslave` | off | Running on Jenkins slave: translate session/cache paths to magna002 HTTP URLs, extract must-gather in-place on NFS for evidence links |
 | `--keep-mg` | off | Keep extracted must-gather files after analysis (enables evidence links to local files) |
+| `--evidence-dir` | none | Copy the must-gather files quoted as evidence to this directory (under the hosted root) |
+| `--update-index` | off | After writing the report, add it to `reports_index.json` in the hosted root (used by the search page) |
 | `--bug-details-dir` | none | Directory to write individual bug detail JSON files for `product_bug` failures |
 | `--ocs-ci-repo` | `~/.ocs-ci/upstream-repo/ocs-ci` | Path to bare clone of upstream ocs-ci repo for reading test source code |
 | `--record-history` | off | Save results to history store for cross-run analysis |
@@ -249,52 +250,73 @@ python -m ocs_ci.utility.log_analysis.cli <source> [options]
 ```bash
 # Quick triage -- regex only, no cost
 python -m ocs_ci.utility.log_analysis.cli \
-  "http://magna002.ceph.redhat.com/ocsci-jenkins/openshift-clusters/j043vu6mlvt33t1/j043vu6mlvt33t1_20260122T042132/logs/" \
+  "https://df-qe-jenkins-storage.apps.int.prod-scale-spoke1-dc-rdu3.itup.redhat.com/artifacts/j095gism1c33t1/2026-11-16T07-32-54_23985/logs/" \
   --known-issues-only --no-jira
 
 # Full analysis with AI, save Markdown report
 python -m ocs_ci.utility.log_analysis.cli \
-  "http://magna002.ceph.redhat.com/ocsci-jenkins/openshift-clusters/j043vu6mlvt33t1/j043vu6mlvt33t1_20260122T042132/logs/" \
+  "https://df-qe-jenkins-storage.apps.int.prod-scale-spoke1-dc-rdu3.itup.redhat.com/artifacts/j095gism1c33t1/2026-11-16T07-32-54_23985/logs/" \
   --model sonnet --no-jira \
   -o analysis_report.md
 
 # Full analysis with AI, save JSON report
 python -m ocs_ci.utility.log_analysis.cli \
-  "http://magna002.ceph.redhat.com/ocsci-jenkins/openshift-clusters/j043vu6mlvt33t1/j043vu6mlvt33t1_20260122T042132/logs/" \
+  "https://df-qe-jenkins-storage.apps.int.prod-scale-spoke1-dc-rdu3.itup.redhat.com/artifacts/j095gism1c33t1/2026-11-16T07-32-54_23985/logs/" \
   --model sonnet --no-jira \
   -f json -o analysis_report.json
 
 # Analyze and record for trend tracking
 python -m ocs_ci.utility.log_analysis.cli \
-  "http://magna002.ceph.redhat.com/ocsci-jenkins/openshift-clusters/j043vu6mlvt33t1/j043vu6mlvt33t1_20260122T042132/logs/" \
+  "https://df-qe-jenkins-storage.apps.int.prod-scale-spoke1-dc-rdu3.itup.redhat.com/artifacts/j095gism1c33t1/2026-11-16T07-32-54_23985/logs/" \
   --model sonnet --no-jira --record-history \
   -o analysis_report.md
 
 # Use cheaper model for bulk CI analysis
 python -m ocs_ci.utility.log_analysis.cli \
-  "http://magna002.ceph.redhat.com/ocsci-jenkins/openshift-clusters/j043vu6mlvt33t1/j043vu6mlvt33t1_20260122T042132/logs/" \
+  "https://df-qe-jenkins-storage.apps.int.prod-scale-spoke1-dc-rdu3.itup.redhat.com/artifacts/j095gism1c33t1/2026-11-16T07-32-54_23985/logs/" \
   --model haiku --no-jira
 
 # Add custom known issue patterns
 python -m ocs_ci.utility.log_analysis.cli \
-  "http://magna002.ceph.redhat.com/ocsci-jenkins/openshift-clusters/j043vu6mlvt33t1/j043vu6mlvt33t1_20260122T042132/logs/" \
+  "https://df-qe-jenkins-storage.apps.int.prod-scale-spoke1-dc-rdu3.itup.redhat.com/artifacts/j095gism1c33t1/2026-11-16T07-32-54_23985/logs/" \
   --known-issues-file my_patterns.yaml --no-jira
 
 # Use a custom Jira config file (for standalone CLI usage without framework config)
 python -m ocs_ci.utility.log_analysis.cli \
-  "http://magna002.ceph.redhat.com/ocsci-jenkins/openshift-clusters/j043vu6mlvt33t1/j043vu6mlvt33t1_20260122T042132/logs/" \
+  "https://df-qe-jenkins-storage.apps.int.prod-scale-spoke1-dc-rdu3.itup.redhat.com/artifacts/j095gism1c33t1/2026-11-16T07-32-54_23985/logs/" \
   --jira-config ~/jira.cfg --known-issues-only
 
 # Analyze a specific XML (for upgrade runs with multiple XMLs per logs dir)
 python -m ocs_ci.utility.log_analysis.cli \
-  /mnt/ocsci-jenkins/openshift-clusters/j-upgrade-1/j-upgrade-1_20260321T120000/logs/ \
-  --junit-xml /mnt/ocsci-jenkins/openshift-clusters/j-upgrade-1/j-upgrade-1_20260321T120000/logs/test_results_1774030457.xml \
+  "https://df-qe-jenkins-storage.apps.int.prod-scale-spoke1-dc-rdu3.itup.redhat.com/artifacts/j095gism1c33t1/2026-11-16T07-32-54_23985/logs/" \
+  --junit-xml "https://df-qe-jenkins-storage.apps.int.prod-scale-spoke1-dc-rdu3.itup.redhat.com/artifacts/j095gism1c33t1/2026-11-16T07-32-54_23985/logs/test_results_1794814374.xml" \
   --model sonnet --no-jira \
-  -o ai_analysis_report_1774030457.html
+  -o ai_analysis_report.html
 ```
 
 The Jira config file is a simple INI file with a `[DEFAULT]` section containing
 `url`, `username`, and `password` keys (same format as `/etc/jira.cfg`).
+
+### Hosting the output
+
+The scanner (and the CLI, when pointed at it) writes reports to a local directory that a web server serves over HTTPS. Nothing is written to the log server.
+
+| Environment variable | Meaning |
+|----------------------|---------|
+| `OCSCI_LOG_ANALYSIS_HOSTED_ROOT` | Local directory served over HTTPS (default `~/.ocs-ci/log_analysis/hosted`) |
+| `OCSCI_LOG_ANALYSIS_HOSTED_URL` | Base URL of the hosted root. If unset, links to hosted files are left empty |
+| `OCSCI_LOG_ANALYSIS_STATE_ROOT` | Scanner state, lock, history and cache. Not served (default `~/.ocs-ci/log_analysis/state`) |
+| `OCSCI_LOG_ANALYSIS_LOGS_URL` | Log server artifacts URL that the scanner reads |
+
+The web server must serve the hosted root over HTTPS (TLS 1.2 or higher, a valid certificate, bound to a specific address and not `0.0.0.0`). Hosted files are world-readable.
+
+Each run is written to `<hosted root>/<cluster>/<run_id>/` (`ai_analysis_report.html`, `ai_analysis.log`, `report_meta.json`, `sessions/`, `evidence/`, `cache/`). `cache/` holds a copy of each cache record the report links to, because the cache itself is not served. `<hosted root>/index.html` is a search page over `reports_index.json`. Both are maintained by `--update-index`.
+
+Run directories whose run date is older than 90 days are deleted by the scanner (`--retention-days`, 0 keeps everything). The cleanup can also run alone:
+
+```bash
+python -m ocs_ci.utility.log_analysis.reporting.index --hosted-root <dir> --retention-days 90
+```
 
 ### `analyze-trends`
 
@@ -424,7 +446,7 @@ known_issues:
 Use with:
 
 ```bash
-analyze-logs http://magna002.../logs/ --known-issues-file my_known_issues.yaml
+analyze-logs https://<log server>/artifacts/<cluster>/<run>/logs/ --known-issues-file my_known_issues.yaml
 ```
 
 Patterns are Python regexes matched against the full traceback text (case-insensitive). When a pattern matches, the failure is classified as `known_issue` immediately, skipping AI.
@@ -487,7 +509,7 @@ The main entry point. Runs the full pipeline and returns a `RunAnalysis` object.
 from ocs_ci.utility.log_analysis import analyze_run
 
 result = analyze_run(
-    source="http://magna002.../logs/",
+    source="https://<log server>/artifacts/<cluster>/<run>/logs/",
     ai_backend="claude-code",      # "claude-code" | "anthropic" | "none"
     known_issues_only=False,       # True = regex only, no AI
     model="sonnet",                # "sonnet" | "haiku" | "opus"
@@ -503,7 +525,6 @@ result = analyze_run(
     bug_details_dir=None,          # Write bug detail JSONs for product_bug failures
     ocs_ci_repo=None,              # Path to bare clone of upstream ocs-ci repo
     keep_mg=False,                 # Keep extracted must-gather files
-    jslave=False,                  # Jenkins slave mode (NFS paths, HTTP URLs)
 )
 
 # result.total_tests, result.passed, result.failed, result.error, result.skipped
@@ -613,7 +634,7 @@ This shows what you get without AI -- almost everything is `UNKNOWN`:
 
 ```bash
 python -m ocs_ci.utility.log_analysis.cli \
-  "http://magna002.ceph.redhat.com/ocsci-jenkins/openshift-clusters/j043vu6mlvt33t1/j043vu6mlvt33t1_20260122T042132/logs/" \
+  "https://df-qe-jenkins-storage.apps.int.prod-scale-spoke1-dc-rdu3.itup.redhat.com/artifacts/j095gism1c33t1/2026-11-16T07-32-54_23985/logs/" \
   --known-issues-only --no-jira \
   -o demo_regex_only.md
 ```
@@ -626,7 +647,7 @@ Now run with AI classification:
 
 ```bash
 python -m ocs_ci.utility.log_analysis.cli \
-  "http://magna002.ceph.redhat.com/ocsci-jenkins/openshift-clusters/j043vu6mlvt33t1/j043vu6mlvt33t1_20260122T042132/logs/" \
+  "https://df-qe-jenkins-storage.apps.int.prod-scale-spoke1-dc-rdu3.itup.redhat.com/artifacts/j095gism1c33t1/2026-11-16T07-32-54_23985/logs/" \
   --model sonnet --no-jira \
   --record-history \
   -o demo_ai_analysis.md
@@ -646,11 +667,11 @@ Record two older runs (regex-only is fast, we just need the test outcomes for hi
 
 ```bash
 python -m ocs_ci.utility.log_analysis.cli \
-  "http://magna002.ceph.redhat.com/ocsci-jenkins/openshift-clusters/j014vu6lvt33t1/j014vu6lvt33t1_20260105T024909/logs/" \
+  "<logs URL of an earlier run>" \
   --known-issues-only --no-jira --record-history
 
 python -m ocs_ci.utility.log_analysis.cli \
-  "http://magna002.ceph.redhat.com/ocsci-jenkins/openshift-clusters/j015vu6lvt33t1/j015vu6lvt33t1_20260113T050552/logs/" \
+  "<logs URL of another run>" \
   --known-issues-only --no-jira --record-history
 ```
 

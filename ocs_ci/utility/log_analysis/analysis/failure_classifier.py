@@ -22,6 +22,11 @@ from typing import Optional
 import requests
 
 from ocs_ci.utility.log_analysis.ai.base import AIBackend
+from ocs_ci.utility.log_analysis.analysis.evidence import (
+    publish_cache_file,
+    publish_evidence,
+    safe_test_dir_name,
+)
 from ocs_ci.utility.log_analysis.analysis.known_issues import KnownIssuesMatcher
 from ocs_ci.utility.log_analysis.cache import AnalysisCache
 from ocs_ci.utility.log_analysis.models import (
@@ -30,6 +35,8 @@ from ocs_ci.utility.log_analysis.models import (
     FailureSignature,
     TestResult,
 )
+from ocs_ci.utility.log_analysis.locations import hosted_path_to_url
+from ocs_ci.utility.log_analysis.parsers.junit_parser import build_log_subpath
 from ocs_ci.utility.log_analysis.parsers.test_log_parser import TestLogParser
 from ocs_ci.utility.log_analysis.parsers.must_gather_parser import MustGatherParser
 
@@ -71,7 +78,7 @@ class FailureClassifier:
         bug_details_dir: Optional[str] = None,
         ocs_ci_repo: Optional[str] = None,
         keep_mg: bool = False,
-        jslave: bool = False,
+        evidence_dir: Optional[str] = None,
     ):
         """
         Args:
@@ -86,6 +93,8 @@ class FailureClassifier:
             run_id: Run ID extracted from directory names
             sessions_dir: Directory for recorded session transcripts
             sessions_url: HTTP base URL for session links in reports
+            evidence_dir: Hosted directory to copy the quoted evidence files to
+                (must-gather is deleted afterwards). Disabled if None.
         """
         self.ai_backend = ai_backend
         self.known_issues = known_issues_matcher or KnownIssuesMatcher()
@@ -102,7 +111,7 @@ class FailureClassifier:
         self.bug_details_dir = bug_details_dir
         self.ocs_ci_repo = os.path.expanduser(ocs_ci_repo or DEFAULT_UPSTREAM_REPO_DIR)
         self.keep_mg = keep_mg
-        self.jslave = jslave
+        self.evidence_dir = evidence_dir
         self._release_branch = ""
         self.log_parser = TestLogParser()
         self.mg_parser = MustGatherParser()
@@ -276,7 +285,10 @@ class FailureClassifier:
                 mg_url = self._build_must_gather_url(representative.name)
                 if mg_url:
                     analysis_dict["must_gather_url"] = mg_url
-                mg_data_url = self._build_mg_data_url(must_gather_info)
+                published_dir = self._publish_evidence(
+                    representative.name, must_gather_info, analysis_dict
+                )
+                mg_data_url = self._build_mg_data_url(must_gather_info, published_dir)
                 if mg_data_url:
                     analysis_dict["mg_data_url"] = mg_data_url
 
@@ -362,7 +374,6 @@ class FailureClassifier:
         """Lazy HTTP session for pre-resolution requests."""
         if self._http_session is None:
             self._http_session = requests.Session()
-            self._http_session.verify = False
         return self._http_session
 
     def _url_encode_test_name(self, test_name: str) -> str:
@@ -621,14 +632,10 @@ class FailureClassifier:
         cluster_id: str,
     ) -> dict:
         """Extract must-gather tar.gz from local filesystem path."""
-        if self.jslave:
-            # Extract in-place on NFS so files are accessible via HTTP
-            extract_dir = cluster_path
-        else:
-            safe_test = re.sub(r"[^\w\-]", "_", test_name)[:80]
-            extract_dir = os.path.join(MG_CACHE_DIR, self.run_id, safe_test)
-            os.makedirs(extract_dir, exist_ok=True)
-        if not self.keep_mg and not self.jslave:
+        safe_test = re.sub(r"[^\w\-]", "_", test_name)[:80]
+        extract_dir = os.path.join(MG_CACHE_DIR, self.run_id, safe_test)
+        os.makedirs(extract_dir, exist_ok=True)
+        if not self.keep_mg:
             self._mg_cleanup_paths.append(extract_dir)
 
         ocs_tar = next(
@@ -716,22 +723,41 @@ class FailureClassifier:
             # Check directory exists before generating URL
             if not os.path.isdir(mg_path):
                 return ""
-            # Convert local path to magna HTTP URL
-            magna_mount = "/mnt/ocsci-jenkins/"
-            magna_http = "http://magna002.ceph.redhat.com/ocsci-jenkins/"
-            if mg_path.startswith(magna_mount):
-                return magna_http + mg_path[len(magna_mount) :]
-            return ""
+            # Convert local path to its hosted HTTP URL (empty if not hosted)
+            return hosted_path_to_url(mg_path)
         # HTTP: check directory exists by listing it
         if not self._list_dir(mg_path):
             return ""
         return mg_path
 
-    def _build_mg_data_url(self, must_gather_info: dict) -> str:
+    def _publish_evidence(
+        self, test_name: str, must_gather_info: dict, analysis_dict: dict
+    ) -> str:
+        """Copy the files quoted as evidence to the hosted evidence directory.
+
+        Only a locally extracted must-gather is copied (it is deleted after
+        the analysis). Returns the directory the files were copied to, or ''
+        if nothing was published.
+        """
+        if not self.evidence_dir or must_gather_info.get("mg_type") != "local":
+            return ""
+        dest = os.path.join(self.evidence_dir, safe_test_dir_name(test_name))
+        copied = publish_evidence(
+            must_gather_info.get("ocs_mg", ""), analysis_dict.get("evidence"), dest
+        )
+        if not copied:
+            return ""
+        logger.info(f"Published {copied} evidence file(s) for {test_name} to {dest}")
+        return dest
+
+    def _build_mg_data_url(
+        self, must_gather_info: dict, published_dir: str = ""
+    ) -> str:
         """Build a browsable URL to the OCS must-gather data directory.
 
-        For jslave (NFS paths): convert to magna002 HTTP URL.
+        If evidence files were published: the hosted URL of that directory.
         For keep_mg (local paths): return file:// URL.
+        For a must-gather that is already on the log server: its URL.
         Otherwise: return empty (files will be cleaned up).
         """
         if not must_gather_info or must_gather_info.get("mg_type") == "none":
@@ -741,11 +767,10 @@ class FailureClassifier:
         if not ocs_mg:
             return ""
 
-        magna_mount = "/mnt/ocsci-jenkins/"
-        magna_http = "http://magna002.ceph.redhat.com/ocsci-jenkins/"
+        hosted_url = hosted_path_to_url(published_dir)
 
-        if self.jslave and ocs_mg.startswith(magna_mount):
-            return magna_http + ocs_mg[len(magna_mount) :]
+        if hosted_url:
+            return hosted_url
         elif self.keep_mg and not ocs_mg.startswith("http"):
             return f"file://{ocs_mg}"
         elif ocs_mg.startswith("http"):
@@ -762,29 +787,17 @@ class FailureClassifier:
         Where classname_path is the dotted classname converted to path:
             tests.functional.object.mcg.test_bucket_replication.TestReplication
             → tests/functional/object/mcg/test_bucket_replication.py/TestReplication
+        Module-level tests (no class) end at the module:
+            tests.functional.monitoring.test_alerting_works
+            → tests/functional/monitoring/test_alerting_works.py
         """
         if not self.test_logs_dir:
             return ""
 
-        # Convert classname to path
-        # e.g., "tests.functional.object.mcg.test_bucket_replication.TestReplication"
-        parts = test_class.split(".")
-        if not parts:
+        subpath = build_log_subpath(test_class, test_name)
+        if not subpath:
             return ""
-
-        # The last part that starts with "test_" is the .py file
-        path_parts = []
-        for i, part in enumerate(parts):
-            if part.startswith("test_") and i < len(parts) - 1:
-                path_parts.append(part + ".py")
-            else:
-                path_parts.append(part)
-
-        class_path = "/".join(path_parts)
-        dashed_name = self._dash_encode_test_name(test_name)
-        base = self.test_logs_dir.rstrip("/")
-        url = f"{base}/{class_path}/{dashed_name}/logs"
-        return url
+        return f"{self.test_logs_dir.rstrip('/')}/{subpath}"
 
     def _build_ui_logs_url(self, test_name: str) -> dict:
         """Check if UI logs exist for this test and return paths/URLs.
@@ -1030,14 +1043,19 @@ class FailureClassifier:
             )
             self._release_branch = ""
 
-    @staticmethod
-    def _cache_path_to_url(path: str) -> str:
-        """Convert a local NFS cache path to its magna002 HTTP equivalent."""
-        magna_mount = "/mnt/ocsci-jenkins/"
-        magna_http = "http://magna002.ceph.redhat.com/ocsci-jenkins/"
-        if path.startswith(magna_mount):
-            return magna_http + path[len(magna_mount) :]
-        return path
+    def _cache_path_to_url(self, path: str) -> str:
+        """Return the link for a cache record.
+
+        With an evidence dir, the record is copied to the cache/ directory
+        beside it (the cache itself is not served) and the link is its URL.
+        """
+        if self.evidence_dir:
+            copy = publish_cache_file(
+                path, os.path.join(os.path.dirname(self.evidence_dir), "cache")
+            )
+            if copy:
+                path = copy
+        return hosted_path_to_url(path) or path
 
     def _write_bug_details(self, results: list):
         """Write individual bug detail JSON files for product_bug results."""

@@ -9,6 +9,7 @@ from collections import defaultdict
 
 from jinja2 import Environment, FileSystemLoader
 
+from ocs_ci.utility.log_analysis.analysis.evidence import evidence_source_path
 from ocs_ci.utility.log_analysis.models import FailureAnalysis, RunAnalysis
 
 logger = logging.getLogger(__name__)
@@ -28,6 +29,7 @@ class ReportBuilder:
         self.jinja_env.filters["basename"] = lambda path: (
             os.path.basename(path) if path else ""
         )
+        self.jinja_env.filters["evidence_source"] = evidence_source_path
 
     def build(self, run_analysis: RunAnalysis, fmt: str = "markdown") -> str:
         """

@@ -71,6 +71,8 @@ python -m ocs_ci.utility.log_analysis.scripts.backfill_cache \
 | `--mode` | `all` | What to backfill (see below) |
 | `-v` | off | Debug logging |
 
+The `--sessions-dir` default is the old NFS sessions directory. The scanner now writes sessions to `<hosted root>/<cluster>/<run_id>/sessions/`, so pass that directory (or the old mount, if it is still available) explicitly.
+
 ### Modes
 
 - **`metadata-only`** — Fill `run_metadata`, `traceback`, `status`, `polarion_id`, `test_class` from scanner logs. No AI, instant.

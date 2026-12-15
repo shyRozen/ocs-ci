@@ -26,7 +26,7 @@ The full test log is available at: `{{ test_log_url }}`
 {% if ui_local %}
 Use `cat`, `head`, `tail`, `grep` to read log files.
 {% else %}
-Use `curl -sk` to fetch specific log files if you need more context than the excerpts above.
+Use `curl -s` to fetch specific log files if you need more context than the excerpts above.
 {% endif %}
 {% endif %}
 
@@ -42,7 +42,7 @@ DOM snapshots and screenshots were captured at the time of failure.
 {% if ui_local %}
 Use `cat` to read DOM files and examine for:
 {% else %}
-Fetch DOM files with `curl -sk '<url>'` and examine for:
+Fetch DOM files with `curl -s '<url>'` and examine for:
 {% endif %}
 - Error messages, alerts, or toast notifications visible in the page
 - Missing or disabled UI elements the test was trying to interact with

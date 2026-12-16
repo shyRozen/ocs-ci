@@ -79,6 +79,9 @@ def test_command_writes_to_hosted_dir_and_has_no_jslave(roots):
         roots / "hosted" / "j001abc" / "1797325007865" / "ai_analysis_report.html"
     )
     assert cmd[cmd.index("-o") + 1] == output_path
+    assert cmd[cmd.index("--json-output") + 1] == str(
+        roots / "hosted" / "j001abc" / "1797325007865" / "ai_analysis_report.json"
+    )
     assert cmd[cmd.index("--sessions-dir") + 1] == str(
         roots / "hosted" / "j001abc" / "1797325007865" / "sessions"
     )

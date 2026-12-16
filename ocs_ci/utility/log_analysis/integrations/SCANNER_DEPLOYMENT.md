@@ -25,6 +25,7 @@ Layout of the hosted root:
 <hosted root>/index.html                      search page
 <hosted root>/reports_index.json              data for the search page
 <hosted root>/<cluster>/<run_id>/ai_analysis_report.html
+<hosted root>/<cluster>/<run_id>/ai_analysis_report.json   same data as the HTML, not linked from the search page
 <hosted root>/<cluster>/<run_id>/ai_analysis.log
 <hosted root>/<cluster>/<run_id>/report_meta.json
 <hosted root>/<cluster>/<run_id>/sessions/    session transcripts

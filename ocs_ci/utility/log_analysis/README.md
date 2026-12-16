@@ -235,6 +235,7 @@ python -m ocs_ci.utility.log_analysis.cli <source> [options]
 | `--sessions-dir` | `~/.ocs-ci/recorded_sessions` | Directory for recorded session transcripts |
 | `--keep-mg` | off | Keep extracted must-gather files after analysis (enables evidence links to local files) |
 | `--evidence-dir` | none | Copy the must-gather files quoted as evidence to this directory (under the hosted root) |
+| `--json-output` | none | Also write the JSON report to this file, in addition to `-f`/`-o` |
 | `--update-index` | off | After writing the report, add it to `reports_index.json` in the hosted root (used by the search page) |
 | `--bug-details-dir` | none | Directory to write individual bug detail JSON files for `product_bug` failures |
 | `--ocs-ci-repo` | `~/.ocs-ci/upstream-repo/ocs-ci` | Path to bare clone of upstream ocs-ci repo for reading test source code |
@@ -310,7 +311,7 @@ The scanner (and the CLI, when pointed at it) writes reports to a local director
 
 The web server must serve the hosted root over HTTPS (TLS 1.2 or higher, a valid certificate, bound to a specific address and not `0.0.0.0`). Hosted files are world-readable.
 
-Each run is written to `<hosted root>/<cluster>/<run_id>/` (`ai_analysis_report.html`, `ai_analysis.log`, `report_meta.json`, `sessions/`, `evidence/`, `cache/`). `cache/` holds a copy of each cache record the report links to, because the cache itself is not served. `<hosted root>/index.html` is a search page over `reports_index.json`. Both are maintained by `--update-index`.
+Each run is written to `<hosted root>/<cluster>/<run_id>/` (`ai_analysis_report.html`, `ai_analysis_report.json`, `ai_analysis.log`, `report_meta.json`, `sessions/`, `evidence/`, `cache/`). `cache/` holds a copy of each cache record the report links to, because the cache itself is not served. `<hosted root>/index.html` is a search page over `reports_index.json`. Both are maintained by `--update-index`.
 
 Run directories whose run date is older than 90 days are deleted by the scanner (`--retention-days`, 0 keeps everything). The cleanup can also run alone:
 

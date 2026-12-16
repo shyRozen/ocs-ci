@@ -416,6 +416,8 @@ def _build_analysis_cmd(run: dict, args) -> tuple[list[str], str]:
         "html",
         "-o",
         output_path,
+        "--json-output",
+        os.path.join(output_dir, "ai_analysis_report.json"),
         "--history-dir",
         history_dir,
         "--cache-dir",

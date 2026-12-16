@@ -56,6 +56,11 @@ def main(argv=None):
         help="Output file path (default: stdout)",
     )
     parser.add_argument(
+        "--json-output",
+        default=None,
+        help="Also write the JSON report to this file (in addition to -f/-o)",
+    )
+    parser.add_argument(
         "--ai-backend",
         choices=["claude-code", "anthropic", "none"],
         default="claude-code",
@@ -285,6 +290,11 @@ def main(argv=None):
                 _update_report_index(run_analysis, args.output, args.source)
         else:
             print(report)
+
+        if args.json_output:
+            with open(args.json_output, "w") as f:
+                f.write(builder.build(run_analysis, fmt="json"))
+            logger.info(f"JSON report written to {args.json_output}")
 
         # Exit with non-zero if there are unclassified failures
         unclassified = sum(

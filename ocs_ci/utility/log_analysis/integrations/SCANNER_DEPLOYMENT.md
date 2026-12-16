@@ -73,7 +73,7 @@ cd /home/jenkins/ocs-ci-analysis/ocs-ci
 GOOGLE_APPLICATION_CREDENTIALS=/opt/claude/auth/gcp-auth.json \
 CLAUDE_CODE_USE_VERTEX=1 \
 ANTHROPIC_VERTEX_PROJECT_ID=itpc-gcp-core-pe-eng-claude \
-CLOUD_ML_REGION=us-east5 \
+CLOUD_ML_REGION=global \
 claude -p 'say hello' --max-turns 1
 ```
 
@@ -85,7 +85,7 @@ OCSCI_LOG_ANALYSIS_HOSTED_ROOT=/srv/log_analysis/hosted \
 OCSCI_LOG_ANALYSIS_STATE_ROOT=/srv/log_analysis/state \
 CLAUDE_CODE_USE_VERTEX=1 \
 ANTHROPIC_VERTEX_PROJECT_ID=itpc-gcp-core-pe-eng-claude \
-CLOUD_ML_REGION=us-east5 \
+CLOUD_ML_REGION=global \
 GOOGLE_APPLICATION_CREDENTIALS=/opt/claude/auth/gcp-auth.json \
 /home/jenkins/ocs-ci-analysis/venv/bin/python \
     -m ocs_ci.utility.log_analysis.integrations.scanner \
@@ -102,7 +102,7 @@ OCSCI_LOG_ANALYSIS_HOSTED_URL=https://<host>/<path>
 OCSCI_LOG_ANALYSIS_STATE_ROOT=/srv/log_analysis/state
 CLAUDE_CODE_USE_VERTEX=1
 ANTHROPIC_VERTEX_PROJECT_ID=itpc-gcp-core-pe-eng-claude
-CLOUD_ML_REGION=us-east5
+CLOUD_ML_REGION=global
 GOOGLE_APPLICATION_CREDENTIALS=/opt/claude/auth/gcp-auth.json
 PATH=/home/jenkins/.local/bin:/usr/local/bin:/usr/bin:/bin
 

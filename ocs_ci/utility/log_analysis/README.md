@@ -311,7 +311,7 @@ The scanner (and the CLI, when pointed at it) writes reports to a local director
 
 The web server must serve the hosted root over HTTPS (TLS 1.2 or higher, a valid certificate, bound to a specific address and not `0.0.0.0`). Hosted files are world-readable.
 
-Each run is written to `<hosted root>/<cluster>/<run_id>/` (`ai_analysis_report.html`, `ai_analysis_report.json`, `ai_analysis.log`, `report_meta.json`, `sessions/`, `evidence/`, `cache/`). `cache/` holds a copy of each cache record the report links to, because the cache itself is not served. `<hosted root>/index.html` is a search page over `reports_index.json`. Both are maintained by `--update-index`.
+Each run is written to `<hosted root>/<cluster>/<run_id>/` (`ai_analysis_report.html`, `ai_analysis_report.json`, `ai_analysis.log`, `report_meta.json`, `sessions/`, `evidence/`, `cache/`). `cache/` holds a copy of each cache record the report links to, because the cache itself is not served. `<hosted root>/index.html` is a search page over `reports_index.json`. Both are maintained by `--update-index`. The scanner always writes `ai_analysis_report.json` (same data as the HTML) next to the HTML report; it is not linked from the search page. Runs analysed before this was added have no JSON file.
 
 Run directories whose run date is older than 90 days are deleted by the scanner (`--retention-days`, 0 keeps everything). The cleanup can also run alone:
 

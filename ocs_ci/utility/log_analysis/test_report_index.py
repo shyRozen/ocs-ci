@@ -51,7 +51,7 @@ def _run(failed=2):
 
 
 def _entry(root, cluster="j1", run_id="42", **run_kwargs):
-    out = os.path.join(root, cluster, run_id, index.REPORT_NAME)
+    out = os.path.join(root, cluster, run_id, "ai_analysis_report_1.html")
     return index.build_entry(_run(**run_kwargs), out, SOURCE)
 
 
@@ -73,7 +73,7 @@ def test_entry_fields(root):
     assert entry["platform"] == "vsphere"
     assert (entry["total"], entry["failed"], entry["errors"]) == (100, 2, 1)
     assert entry["categories"] == {"product_bug": 1, "test_bug": 2}
-    assert entry["report"] == "j1/42/ai_analysis_report.html"
+    assert entry["report"] == "j1/42/ai_analysis_report_1.html"
 
 
 def test_entry_for_report_outside_hosted_layout_is_rejected(root, tmp_path):
@@ -225,7 +225,7 @@ class TestSearchPage:
 def test_cli_adds_report_to_index(root, monkeypatch):
     from ocs_ci.utility.log_analysis import cli
 
-    out = os.path.join(root, "j1", "42", index.REPORT_NAME)
+    out = os.path.join(root, "j1", "42", "ai_analysis_report_1.html")
     os.makedirs(os.path.dirname(out))
     cli._update_report_index(_run(), out, SOURCE)
     assert json.load(open(os.path.join(root, index.INDEX_NAME)))[0]["build"] == "24419"
@@ -272,8 +272,8 @@ def test_cleanup_removes_runs_older_than_retention_from_the_run_date(root):
     assert not os.path.exists(os.path.join(root, "j1", "old"))
     assert os.path.isdir(os.path.join(root, "j1", "edge", "evidence"))
     assert _reports(root) == [
-        "j1/edge/ai_analysis_report.html",
-        "j2/new/ai_analysis_report.html",
+        "j1/edge/ai_analysis_report_1.html",
+        "j2/new/ai_analysis_report_1.html",
     ]
 
 

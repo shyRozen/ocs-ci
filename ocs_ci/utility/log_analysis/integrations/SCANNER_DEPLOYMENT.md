@@ -24,9 +24,9 @@ Layout of the hosted root:
 ```
 <hosted root>/index.html                      search page
 <hosted root>/reports_index.json              data for the search page
-<hosted root>/<cluster>/<run_id>/ai_analysis_report.html
-<hosted root>/<cluster>/<run_id>/ai_analysis_report.json   written by default for every run (same data as the HTML), not linked from the search page; runs analysed before this was added have none
-<hosted root>/<cluster>/<run_id>/ai_analysis.log
+<hosted root>/<cluster>/<run_id>/ai_analysis_report_<n>.html     <n> = number in test_results_<n>.xml (upgrade_test_results_<n>.xml: ai_analysis_report_upgrade_<n>.html)
+<hosted root>/<cluster>/<run_id>/ai_analysis_report_<n>.json   written by default for every run (same data as the HTML), not linked from the search page; runs analysed before this was added have none
+<hosted root>/<cluster>/<run_id>/ai_analysis_<n>.log
 <hosted root>/<cluster>/<run_id>/report_meta.json
 <hosted root>/<cluster>/<run_id>/sessions/    session transcripts
 <hosted root>/<cluster>/<run_id>/evidence/<test>/<path in must-gather>
@@ -193,7 +193,7 @@ Entries go through these states: **discovered → pending → in_progress → pr
 - Timestamps use the machine's local timezone
 
 Pending entries whose XML files no longer exist on disk are automatically dropped.
-Analysis logs are written to `<hosted root>/<cluster>/<run_id>/ai_analysis.log` for live tailing.
+Analysis logs are written to `<hosted root>/<cluster>/<run_id>/ai_analysis_<n>.log` for live tailing.
 
 ## Troubleshooting
 
@@ -228,7 +228,7 @@ To re-analyze all: `echo '{"processed": {}, "pending": []}' > /srv/log_analysis/
 tail -f /srv/log_analysis/state/scanner.log
 
 # Follow a specific run's analysis log
-tail -f /srv/log_analysis/hosted/j-xxx/<run_id>/ai_analysis.log
+tail -f /srv/log_analysis/hosted/j-xxx/<run_id>/ai_analysis_<n>.log
 
 # Summary of state
 python3 -c '

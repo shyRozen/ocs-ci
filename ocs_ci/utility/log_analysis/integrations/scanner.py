@@ -381,14 +381,17 @@ def _output_paths(run: dict) -> tuple[str, str, str, str]:
 
     Output goes to <hosted root>/<cluster>/<run_id>/, never to the log server.
     <cluster> is the job directory name in the logs location, which is
-    <scan base>/<cluster>/<run directory>/logs.
+    <scan base>/<cluster>/<run directory>/logs. File names carry the number from the
+    JUnit XML file name: ai_analysis_report_<n>.html and ai_analysis_<n>.log
+    (upgrade runs: ..._upgrade_<n>...).
     """
+    suffix = _xml_suffix(run["xml_path"])
     cluster = _safe_name(unquote(run["logs_dir"].rstrip("/").split("/")[-3]))
     output_dir = os.path.join(hosted_root(), cluster, run["run_id"])
     return (
         output_dir,
-        os.path.join(output_dir, "ai_analysis_report.html"),
-        os.path.join(output_dir, "ai_analysis.log"),
+        os.path.join(output_dir, f"ai_analysis_report{suffix}.html"),
+        os.path.join(output_dir, f"ai_analysis{suffix}.log"),
         os.path.join(output_dir, "sessions"),
     )
 
@@ -419,7 +422,7 @@ def _build_analysis_cmd(run: dict, args) -> tuple[list[str], str]:
         "-o",
         output_path,
         "--json-output",
-        os.path.join(output_dir, "ai_analysis_report.json"),
+        os.path.splitext(output_path)[0] + ".json",
         "--history-dir",
         history_dir,
         "--cache-dir",

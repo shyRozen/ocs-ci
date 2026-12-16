@@ -29,7 +29,8 @@ logger = logging.getLogger(__name__)
 INDEX_NAME = "reports_index.json"
 PAGE_NAME = "index.html"
 META_NAME = "report_meta.json"
-REPORT_NAME = "ai_analysis_report.html"
+REPORT_GLOB = "ai_analysis_report*.html"
+LOG_GLOB = "ai_analysis*.log"
 # Not named *.html: MANIFEST.in excludes *.html from source distributions
 PAGE_SOURCE = os.path.join(os.path.dirname(__file__), "static", PAGE_NAME + ".tmpl")
 
@@ -141,7 +142,7 @@ def rebuild_index(root: str) -> int:
             except (OSError, ValueError) as e:
                 logger.warning(f"Skipping unreadable {path}: {e}")
                 continue
-            if os.path.isfile(os.path.join(os.path.dirname(path), REPORT_NAME)):
+            if glob.glob(os.path.join(os.path.dirname(path), REPORT_GLOB)):
                 entries.append(entry)
         _write_json_atomic(os.path.join(root, INDEX_NAME), entries)
     install_page(root)
@@ -165,9 +166,10 @@ def _entry_date(report_dir: str) -> datetime:
 
 def _is_run_dir(path: str) -> bool:
     """Only directories this tool wrote are ever removed."""
-    return os.path.isdir(path) and any(
-        os.path.exists(os.path.join(path, name))
-        for name in (META_NAME, REPORT_NAME, "ai_analysis.log")
+    return os.path.isdir(path) and (
+        os.path.exists(os.path.join(path, META_NAME))
+        or bool(glob.glob(os.path.join(path, REPORT_GLOB)))
+        or bool(glob.glob(os.path.join(path, LOG_GLOB)))
     )
 
 

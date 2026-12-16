@@ -66,9 +66,17 @@ def test_output_goes_under_hosted_root_by_cluster_and_run_id(roots):
 
     base = str(roots / "hosted" / "j001abc" / "1797325007865")
     assert output_dir == base
-    assert report == os.path.join(base, "ai_analysis_report.html")
-    assert log_path == os.path.join(base, "ai_analysis.log")
+    assert report == os.path.join(base, "ai_analysis_report_1797320635.html")
+    assert log_path == os.path.join(base, "ai_analysis_1797320635.log")
     assert sessions == os.path.join(base, "sessions")
+
+
+def test_upgrade_xml_names_carry_the_upgrade_prefix(roots):
+    run = dict(_run(), xml_path=f"{LOGS}/upgrade_test_results_1797320635.xml")
+    _, report, log_path, _ = scanner._output_paths(run)
+
+    assert os.path.basename(report) == "ai_analysis_report_upgrade_1797320635.html"
+    assert os.path.basename(log_path) == "ai_analysis_upgrade_1797320635.log"
 
 
 def test_command_writes_to_hosted_dir_and_has_no_jslave(roots):
@@ -76,11 +84,19 @@ def test_command_writes_to_hosted_dir_and_has_no_jslave(roots):
 
     assert "--jslave" not in cmd
     assert output_path == str(
-        roots / "hosted" / "j001abc" / "1797325007865" / "ai_analysis_report.html"
+        roots
+        / "hosted"
+        / "j001abc"
+        / "1797325007865"
+        / "ai_analysis_report_1797320635.html"
     )
     assert cmd[cmd.index("-o") + 1] == output_path
     assert cmd[cmd.index("--json-output") + 1] == str(
-        roots / "hosted" / "j001abc" / "1797325007865" / "ai_analysis_report.json"
+        roots
+        / "hosted"
+        / "j001abc"
+        / "1797325007865"
+        / "ai_analysis_report_1797320635.json"
     )
     assert cmd[cmd.index("--sessions-dir") + 1] == str(
         roots / "hosted" / "j001abc" / "1797325007865" / "sessions"

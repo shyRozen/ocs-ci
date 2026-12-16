@@ -230,7 +230,7 @@ python -m ocs_ci.utility.log_analysis.cli <source> [options]
 | `--limit` | all | Limit total number of failures to process (for debugging) |
 | `--squad` | all | Only analyze failures from a specific squad (e.g., `brown_squad`, `green_squad`) |
 | `--cache-dir` | `~/.ocs-ci/analysis_cache` | Cache directory |
-| `--cache-ttl` | `720` | Cache time-to-live in hours (default: 30 days) |
+| `--cache-ttl` | `720` | Cache time-to-live in hours (default: 30 days). The scanner passes `876000` (100 years), so its cache records effectively never expire |
 | `--known-issues-file` | none | Path to YAML file with additional known issue patterns |
 | `--sessions-dir` | `~/.ocs-ci/recorded_sessions` | Directory for recorded session transcripts |
 | `--keep-mg` | off | Keep extracted must-gather files after analysis (enables evidence links to local files) |

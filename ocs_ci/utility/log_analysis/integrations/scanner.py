@@ -63,6 +63,8 @@ DEFAULT_RETENTION_DAYS = 90
 DEFAULT_MAX_RUNS_PER_CYCLE = 5
 DEFAULT_PARALLEL = 3
 DEFAULT_LONG_RUN_HOURS = 3
+# Cache records effectively never expire (100 years, in hours)
+CACHE_TTL_HOURS = 876000
 DEFAULT_LOCK_FILE = os.path.join(state_root(), "scanner.lock")
 DEFAULT_VERSION_FALLBACK = "4_21"
 
@@ -422,6 +424,8 @@ def _build_analysis_cmd(run: dict, args) -> tuple[list[str], str]:
         history_dir,
         "--cache-dir",
         cache_dir,
+        "--cache-ttl",
+        str(CACHE_TTL_HOURS),
         "--sessions-dir",
         sessions_dir,
         "--evidence-dir",

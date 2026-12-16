@@ -89,6 +89,7 @@ def test_command_writes_to_hosted_dir_and_has_no_jslave(roots):
         roots / "state" / "history_dir" / "4_21_history_dir"
     )
     assert cmd[cmd.index("--junit-xml") + 1] == XML
+    assert cmd[cmd.index("--cache-ttl") + 1] == str(scanner.CACHE_TTL_HOURS)
     # the log server is only read, never used as an output location
     assert not any(a.startswith(LOGS) and a != XML and a != LOGS for a in cmd)
 

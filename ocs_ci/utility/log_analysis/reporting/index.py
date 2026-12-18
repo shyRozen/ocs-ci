@@ -1,11 +1,12 @@
 """
 Report index for the hosted analysis reports.
 
-Each analysed run gets a ``report_meta.json`` next to its report
-(``<hosted root>/<cluster>/<run_id>/``). All of them are collected in
+Each report gets a ``report_meta_<n>.json`` next to it
+(``<hosted root>/<cluster>/<run_id>/``), because a run can have several
+reports. All of them are collected in
 ``<hosted root>/reports_index.json``, which the static page ``index.html``
 loads to let people search for a report. The index can always be rebuilt from
-the ``report_meta.json`` files, so it never has to be parsed back from HTML.
+the ``report_meta*.json`` files, so it never has to be parsed back from HTML.
 
 Rebuild the index and install the page (optionally remove expired reports first):
     python -m ocs_ci.utility.log_analysis.reporting.index [--hosted-root DIR] [--retention-days N]
@@ -28,11 +29,13 @@ logger = logging.getLogger(__name__)
 
 INDEX_NAME = "reports_index.json"
 PAGE_NAME = "index.html"
-META_NAME = "report_meta.json"
+META_GLOB = "report_meta*.json"
 REPORT_GLOB = "ai_analysis_report*.html"
 LOG_GLOB = "ai_analysis*.log"
 # Not named *.html: MANIFEST.in excludes *.html from source distributions
 PAGE_SOURCE = os.path.join(os.path.dirname(__file__), "static", PAGE_NAME + ".tmpl")
+
+_REPORT_SUFFIX_RE = re.compile(r"ai_analysis_report_(.+)\.html$")
 
 # Run directory names on the log server: 2026-12-15T07-43-55_24419
 _BUILD_RE = re.compile(r"/\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}_(\d+)(?:/|$)")
@@ -73,6 +76,12 @@ def build_entry(run_analysis, output_path: str, source: str = "") -> dict:
         "report": "/".join(parts),
         "analyzed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
+
+
+def _meta_name(report: str) -> str:
+    """Meta file name of a report: ai_analysis_report_<n>.html -> report_meta_<n>.json."""
+    m = _REPORT_SUFFIX_RE.search(report)
+    return f"report_meta_{m.group(1)}.json" if m else "report_meta.json"
 
 
 def _write_json_atomic(path: str, data) -> None:
@@ -116,7 +125,7 @@ def update_index(root: str, entry: dict) -> None:
     """
     report_dir = os.path.join(root, os.path.dirname(entry["report"]))
     os.makedirs(report_dir, exist_ok=True)
-    _write_json_atomic(os.path.join(report_dir, META_NAME), entry)
+    _write_json_atomic(os.path.join(report_dir, _meta_name(entry["report"])), entry)
 
     with open(os.path.join(root, f".{INDEX_NAME}.lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -130,21 +139,22 @@ def update_index(root: str, entry: dict) -> None:
 
 
 def rebuild_index(root: str) -> int:
-    """Rebuild the index from the report_meta.json files. Returns the count."""
+    """Rebuild the index from the report_meta*.json files. Returns the count."""
     os.makedirs(root, exist_ok=True)
     with open(os.path.join(root, f".{INDEX_NAME}.lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        entries = []
-        for path in sorted(glob.glob(os.path.join(root, "*", "*", META_NAME))):
+        entries = {}
+        for path in sorted(glob.glob(os.path.join(root, "*", "*", META_GLOB))):
             try:
                 with open(path) as f:
                     entry = json.load(f)
-            except (OSError, ValueError) as e:
+                report = entry["report"]
+            except (OSError, ValueError, KeyError, TypeError) as e:
                 logger.warning(f"Skipping unreadable {path}: {e}")
                 continue
-            if glob.glob(os.path.join(os.path.dirname(path), REPORT_GLOB)):
-                entries.append(entry)
-        _write_json_atomic(os.path.join(root, INDEX_NAME), entries)
+            if os.path.isfile(os.path.join(root, report)):
+                entries[report] = entry
+        _write_json_atomic(os.path.join(root, INDEX_NAME), list(entries.values()))
     install_page(root)
     return len(entries)
 
@@ -152,22 +162,23 @@ def rebuild_index(root: str) -> int:
 def _entry_date(report_dir: str) -> datetime:
     """Date a run directory is measured from, as a UTC datetime.
 
-    This is the run date from the JUnit file (report_meta.json). A directory
+    This is the run date from the JUnit file (report_meta*.json). A directory
     without it (for example an analysis that failed) uses its modified time.
     """
     try:
-        with open(os.path.join(report_dir, META_NAME)) as f:
+        meta = sorted(glob.glob(os.path.join(report_dir, META_GLOB)))[0]
+        with open(meta) as f:
             run_date = json.load(f).get("run_date", "")
         parsed = datetime.fromisoformat(run_date)
         return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
-    except (OSError, ValueError, AttributeError):
+    except (IndexError, OSError, ValueError, AttributeError):
         return datetime.fromtimestamp(os.path.getmtime(report_dir), timezone.utc)
 
 
 def _is_run_dir(path: str) -> bool:
     """Only directories this tool wrote are ever removed."""
     return os.path.isdir(path) and (
-        os.path.exists(os.path.join(path, META_NAME))
+        bool(glob.glob(os.path.join(path, META_GLOB)))
         or bool(glob.glob(os.path.join(path, REPORT_GLOB)))
         or bool(glob.glob(os.path.join(path, LOG_GLOB)))
     )

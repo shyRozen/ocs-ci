@@ -89,7 +89,9 @@ def test_update_adds_entry_meta_and_page(root):
     index.update_index(root, entry)
 
     assert json.load(open(os.path.join(root, index.INDEX_NAME))) == [entry]
-    assert json.load(open(os.path.join(root, "j1", "42", index.META_NAME))) == entry
+    assert (
+        json.load(open(os.path.join(root, "j1", "42", "report_meta_1.json"))) == entry
+    )
     assert os.path.isfile(os.path.join(root, index.PAGE_NAME))
 
 
@@ -130,6 +132,17 @@ def test_rebuild_uses_meta_files_of_existing_reports(root):
 
     assert count == 1
     assert json.load(open(os.path.join(root, index.INDEX_NAME))) == [kept]
+
+
+def test_run_with_two_reports_keeps_both_in_the_index(root):
+    first = _entry(root)
+    second = dict(first, report="j1/42/ai_analysis_report_2.html", failed=7)
+    for entry in (first, second):
+        index.update_index(root, entry)
+        _write_report(root, entry)
+
+    assert index.rebuild_index(root) == 2
+    assert sorted(_reports(root)) == [first["report"], second["report"]]
 
 
 def test_unreadable_index_does_not_stop_an_update(root):

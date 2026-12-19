@@ -68,8 +68,8 @@ CACHE_TTL_HOURS = 876000
 DEFAULT_LOCK_FILE = os.path.join(state_root(), "scanner.lock")
 DEFAULT_VERSION_FALLBACK = "4_21"
 
-# Directories to scan: j+digit, j-mdr, j-rdr, or containing "anz"
-_SCAN_DIR_RE = re.compile(r"^j\d|^j-[mr]dr|anz", re.IGNORECASE)
+# Directories to scan: j+digit, j-mdr, j-rdr, or containing "anyz" or "anz"
+_SCAN_DIR_RE = re.compile(r"^j\d|^j-[mr]dr|anyz|anz", re.IGNORECASE)
 # Regex to detect failures/errors in JUnit XML without full parsing
 _FAILURES_RE = re.compile(r'failures="(\d+)"')
 _ERRORS_RE = re.compile(r'errors="(\d+)"')

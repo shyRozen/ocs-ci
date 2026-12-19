@@ -139,7 +139,7 @@ def test_cli_has_no_jslave_option(capsys):
         ("j-mdr-iyu1-ah51", True),
         ("j-rdr-i1-a3", True),
         ("my-ANZ-cluster", True),
-        ("anajain-5may-anyz", False),
+        ("anajain-5may-anyz", True),
         ("akrai-fastr", False),
     ],
 )

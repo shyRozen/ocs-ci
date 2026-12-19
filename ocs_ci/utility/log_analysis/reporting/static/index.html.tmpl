@@ -120,6 +120,8 @@ if (typeof document !== "undefined") {
       if (href) {
         var a = document.createElement("a");
         a.href = href;
+        a.target = "_blank";
+        a.rel = "noopener";
         a.textContent = "report";
         td.appendChild(a);
       }

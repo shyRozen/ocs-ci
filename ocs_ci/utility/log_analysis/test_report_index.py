@@ -218,6 +218,54 @@ class TestSearchPage:
             "none": [],
         }
 
+    def test_rows_are_added_while_scrolling(self, tmp_path):
+        page = open(index.PAGE_SOURCE).read()
+        script = page.split("<script>")[1].split("</script>")[0]
+        stub = """
+        function el() { return {
+          children: [], value: "", className: "",
+          set textContent(v) { this.text = v; if (v === "") { this.children = []; } },
+          get textContent() { return this.text; },
+          appendChild(c) { this.children.push.apply(this.children, c.frag ? c.children : [c]); },
+          addEventListener() {} }; }
+        var els = {};
+        ["cluster", "run", "text", "rows", "count", "error", "more"]
+          .forEach(function (i) { els[i] = el(); });
+        var document = {
+          getElementById: function (i) { return els[i]; },
+          createElement: el,
+          createDocumentFragment: function () { var f = el(); f.frag = true; return f; } };
+        var observer;
+        function IntersectionObserver(cb) { observer = this; this.cb = cb; this.on = false; }
+        IntersectionObserver.prototype.observe = function () { this.on = true; };
+        IntersectionObserver.prototype.unobserve = function () { this.on = false; };
+        var data = [];
+        for (var i = 0; i < 450; i++) {
+          data.push({cluster: "c", run_id: String(i), run_date: "2026-01-01T00:00:" + i});
+        }
+        function fetch() {
+          return Promise.resolve({ok: true, json: function () { return Promise.resolve(data); }});
+        }
+        """
+        body = """
+        setTimeout(function () {
+          var steps = [els.rows.children.length];
+          while (observer.on) {
+            observer.cb([{isIntersecting: true}]);
+            steps.push(els.rows.children.length);
+          }
+          console.log(JSON.stringify({steps: steps, text: els.count.textContent}));
+        }, 10);
+        """
+        test = tmp_path / "t.js"
+        test.write_text(stub + script + body)
+        out = subprocess.run(
+            ["node", str(test)], capture_output=True, text=True, check=True
+        )
+        got = json.loads(out.stdout)
+        assert got["steps"] == [200, 400, 450]
+        assert got["text"] == "450 of 450 reports"
+
     def test_report_link_must_be_a_plain_relative_path(self, tmp_path):
         body = """
         console.log(JSON.stringify([

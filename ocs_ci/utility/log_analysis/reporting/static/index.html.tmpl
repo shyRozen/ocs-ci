@@ -38,8 +38,10 @@
   </thead>
   <tbody id="rows"></tbody>
 </table>
+<div id="more"></div>
 <script>
-var MAX_ROWS = 500;
+// Rows are drawn in chunks as the page is scrolled.
+var PAGE_ROWS = 200;
 
 // Text each entry is searched in (lower case, built once per entry).
 function haystack(e) {
@@ -89,16 +91,20 @@ if (typeof document !== "undefined") {
     return td;
   };
 
-  var render = function () {
-    var found = filterEntries(
-      all,
-      document.getElementById("cluster").value,
-      document.getElementById("run").value,
-      document.getElementById("text").value
-    );
-    var shown = found.slice(0, MAX_ROWS);
+  var found = [];
+  var shown = 0;
+  var more = document.getElementById("more");
+  var observer = null;
+
+  var showCount = function () {
+    count.textContent = found.length + " of " + all.length + " reports" +
+      (found.length > shown ? " (showing " + shown + ", scroll for more)" : "");
+  };
+
+  // Draw the next chunk of the found entries.
+  var addRows = function () {
     var frag = document.createDocumentFragment();
-    shown.forEach(function (e) {
+    found.slice(shown, shown + PAGE_ROWS).forEach(function (e) {
       var tr = document.createElement("tr");
       cell(tr, (e.run_date || "").replace("T", " ").slice(0, 19));
       cell(tr, e.cluster);
@@ -119,11 +125,37 @@ if (typeof document !== "undefined") {
       }
       frag.appendChild(tr);
     });
-    rows.textContent = "";
     rows.appendChild(frag);
-    count.textContent = found.length + " of " + all.length + " reports" +
-      (found.length > shown.length ? " (showing the newest " + shown.length + ")" : "");
+    shown = Math.min(found.length, shown + PAGE_ROWS);
+    showCount();
+    if (observer) {
+      // Look again: the sentinel may still be on screen after a short chunk.
+      observer.unobserve(more);
+      if (shown < found.length) { observer.observe(more); }
+    }
   };
+
+  var render = function () {
+    found = filterEntries(
+      all,
+      document.getElementById("cluster").value,
+      document.getElementById("run").value,
+      document.getElementById("text").value
+    );
+    shown = 0;
+    rows.textContent = "";
+    addRows();
+  };
+
+  if (typeof IntersectionObserver !== "undefined") {
+    observer = new IntersectionObserver(function (items) {
+      if (items.some(function (i) { return i.isIntersecting; }) && shown < found.length) {
+        addRows();
+      }
+    }, { rootMargin: "600px" });
+  } else {
+    PAGE_ROWS = Infinity;  // no scroll detection: draw everything
+  }
 
   ["cluster", "run", "text"].forEach(function (id) {
     document.getElementById(id).addEventListener("input", render);

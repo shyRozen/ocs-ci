@@ -43,9 +43,16 @@
 // Rows are drawn in chunks as the page is scrolled.
 var PAGE_ROWS = 200;
 
-// Text each entry is searched in (lower case, built once per entry).
+// 2026-12-15T08:51:19.17 -> 15/12/2026 08:51:19
+function formatDate(d) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})/.exec(d || "");
+  return m ? m[3] + "/" + m[2] + "/" + m[1] + " " + m[4] : (d || "");
+}
+
+// Text each entry is searched in (lower case, built once per entry): the date is
+// searchable as shown (dd/mm/yyyy) and as stored (yyyy-mm-dd).
 function haystack(e) {
-  return [e.run_date, e.cluster, e.run_id, e.build, e.ocs_version, e.ocp_version,
+  return [e.run_date, formatDate(e.run_date), e.cluster, e.run_id, e.build, e.ocs_version, e.ocp_version,
           e.platform].join(" ").toLowerCase();
 }
 
@@ -106,7 +113,7 @@ if (typeof document !== "undefined") {
     var frag = document.createDocumentFragment();
     found.slice(shown, shown + PAGE_ROWS).forEach(function (e) {
       var tr = document.createElement("tr");
-      cell(tr, (e.run_date || "").replace("T", " ").slice(0, 19));
+      cell(tr, formatDate(e.run_date));
       cell(tr, e.cluster);
       cell(tr, e.run_id);
       cell(tr, e.build);

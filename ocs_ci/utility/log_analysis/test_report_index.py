@@ -218,6 +218,21 @@ class TestSearchPage:
             "none": [],
         }
 
+    def test_dates_are_shown_as_day_month_year_and_searchable_both_ways(self, tmp_path):
+        body = """
+        var e = {run_date: "2026-12-15T08:51:19.170127", cluster: "j1"};
+        console.log(JSON.stringify({
+          shown: [formatDate(e.run_date), formatDate("bad"), formatDate("")],
+          dmy: haystack(e).indexOf("15/12/2026") >= 0,
+          iso: haystack(e).indexOf("2026-12-15") >= 0,
+        }));
+        """
+        assert self._js(tmp_path, body) == {
+            "shown": ["15/12/2026 08:51:19", "bad", ""],
+            "dmy": True,
+            "iso": True,
+        }
+
     def test_rows_are_added_while_scrolling(self, tmp_path):
         page = open(index.PAGE_SOURCE).read()
         script = page.split("<script>")[1].split("</script>")[0]

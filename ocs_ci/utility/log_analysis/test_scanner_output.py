@@ -130,3 +130,18 @@ def test_cli_has_no_jslave_option(capsys):
     with pytest.raises(SystemExit):
         cli.main(["somewhere", "--jslave"])
     assert "--jslave" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "name, scanned",
+    [
+        ("j001abc", True),
+        ("j-mdr-iyu1-ah51", True),
+        ("j-rdr-i1-a3", True),
+        ("my-ANZ-cluster", True),
+        ("anajain-5may-anyz", False),
+        ("akrai-fastr", False),
+    ],
+)
+def test_scan_dir_filter(name, scanned):
+    assert bool(scanner._SCAN_DIR_RE.search(name)) is scanned

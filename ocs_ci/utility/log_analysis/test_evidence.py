@@ -237,3 +237,18 @@ def test_cache_link_without_evidence_dir_is_the_local_path(tmp_path, monkeypatch
 
     assert classifier._cache_path_to_url(str(record)) == str(record)
     assert not (tmp_path / "hosted").exists()
+
+
+def test_classifier_cleans_must_gather_when_classification_fails():
+    classifier = FailureClassifier(ai_backend=FakeBackend([]))
+
+    with (
+        mock.patch.object(
+            classifier, "_classify_failures", side_effect=RuntimeError("killed")
+        ),
+        mock.patch.object(classifier, "cleanup_must_gather") as cleanup,
+    ):
+        with pytest.raises(RuntimeError):
+            classifier.classify_failures([])
+
+    cleanup.assert_called_once_with()

@@ -126,6 +126,9 @@ class FailureClassifier:
         """
         Classify a list of test failures.
 
+        Locally extracted must-gather archives are removed at the end, also
+        when the classification fails.
+
         Args:
             failures: List of TestResult objects (status=FAILED or ERROR)
             fetcher: ArtifactFetcher for downloading logs (optional)
@@ -133,6 +136,13 @@ class FailureClassifier:
         Returns:
             List of FailureAnalysis objects
         """
+        try:
+            return self._classify_failures(failures, fetcher)
+        finally:
+            self.cleanup_must_gather()
+
+    def _classify_failures(self, failures: list, fetcher=None) -> list:
+        """Classify a list of test failures (see classify_failures)."""
         results = []
         ai_call_count = 0
         cache_hit_count = 0
@@ -353,9 +363,6 @@ class FailureClassifier:
         # Write individual bug detail JSON files for product_bug results
         if self.bug_details_dir:
             self._write_bug_details(results)
-
-        # Clean up any locally extracted must-gather archives
-        self.cleanup_must_gather()
 
         return results
 

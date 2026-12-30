@@ -39,6 +39,7 @@ import requests
 
 from ocs_ci.utility.log_analysis.exceptions import ArtifactFetchError
 from ocs_ci.utility.log_analysis.locations import (
+    claude_tmp_dir,
     hosted_path_to_url,
     hosted_root,
     logs_base_url,
@@ -67,6 +68,12 @@ DEFAULT_LONG_RUN_HOURS = 3
 CACHE_TTL_HOURS = 876000
 DEFAULT_LOCK_FILE = os.path.join(state_root(), "scanner.lock")
 DEFAULT_VERSION_FALLBACK = "4_21"
+# Claude Code working files (CLAUDE_CODE_TMPDIR): files older than this are
+# removed, and the oldest ones go first when the directory grows over the cap
+CLAUDE_TMP_MAX_AGE_HOURS = 24
+CLAUDE_TMP_MAX_BYTES = 5 * 1024**3
+# Files younger than this are never removed (a worker may still use them)
+CLAUDE_TMP_MIN_AGE_SECONDS = 3600
 
 # Directories to scan: j+digit, j-mdr, j-rdr, or containing "anyz" or "anz"
 _SCAN_DIR_RE = re.compile(r"^j\d|^j-[mr]dr|anyz|anz", re.IGNORECASE)
@@ -538,6 +545,61 @@ def _reap_workers(
     return reaped
 
 
+def cleanup_claude_tmp(
+    root: str,
+    max_age_hours: float = CLAUDE_TMP_MAX_AGE_HOURS,
+    max_bytes: int = CLAUDE_TMP_MAX_BYTES,
+    min_age_seconds: float = CLAUDE_TMP_MIN_AGE_SECONDS,
+    now: float = None,
+) -> int:
+    """Remove leftover Claude Code working files under root.
+
+    Removes files older than max_age_hours. If the rest is still larger than
+    max_bytes, removes the oldest files until it fits. Files younger than
+    min_age_seconds are kept. Empty directories are removed. root itself is
+    kept. Returns the number of files removed.
+    """
+    if not os.path.isdir(root):
+        return 0
+    now = time.time() if now is None else now
+    files = []
+    for dirpath, _, names in os.walk(root):
+        for name in names:
+            path = os.path.join(dirpath, name)
+            try:
+                st = os.lstat(path)
+            except OSError:
+                continue
+            files.append((st.st_mtime, st.st_size, path))
+    files.sort()
+
+    total = sum(size for _, size, _ in files)
+    removed = 0
+    for mtime, size, path in files:
+        age = now - mtime
+        if age < min_age_seconds:
+            break
+        if age <= max_age_hours * 3600 and total <= max_bytes:
+            break
+        try:
+            os.remove(path)
+        except OSError:
+            continue
+        total -= size
+        removed += 1
+
+    # Remove old directories that are now empty (deepest first)
+    for dirpath, _, _ in os.walk(root, topdown=False):
+        if dirpath == root:
+            continue
+        try:
+            if now - os.stat(dirpath).st_mtime >= min_age_seconds:
+                os.rmdir(dirpath)
+        except OSError:
+            pass
+    return removed
+
+
 def _backup_state(state_file: str, max_backups: int = 7):
     """Create a daily backup of the state file.
 
@@ -593,6 +655,12 @@ def scan(args):
         removed = cleanup_expired(hosted_root(), args.retention_days)
         if removed:
             log.info(f"Removed {removed} expired report directory(ies)")
+
+    # Remove leftover Claude Code working files
+    if not args.dry_run:
+        removed = cleanup_claude_tmp(claude_tmp_dir())
+        if removed:
+            log.info(f"Removed {removed} leftover Claude Code temp file(s)")
 
     # Step 1: Update ocs-ci clone
     if not args.no_git_pull:
@@ -702,10 +770,16 @@ def scan(args):
         log.info(f"  Live log: {log_path}")
         log.info(f"  Report URL: {hosted_path_to_url(output_path) or output_path}")
         os.makedirs(output_dir, exist_ok=True)
+        # Claude Code temp files go to the state root, not to /tmp (often a
+        # small RAM disk). A setting made by the user is kept.
+        env = dict(os.environ)
+        env.setdefault("CLAUDE_CODE_TMPDIR", claude_tmp_dir())
+        os.makedirs(env["CLAUDE_CODE_TMPDIR"], exist_ok=True)
         log_fd = open(log_path, "w")
         proc = subprocess.Popen(
             cmd,
             cwd=args.ocs_ci_path,
+            env=env,
             stdout=log_fd,
             stderr=log_fd,
             start_new_session=True,  # Detach from scanner process

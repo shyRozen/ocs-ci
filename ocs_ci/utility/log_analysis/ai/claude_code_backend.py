@@ -366,6 +366,9 @@ class ClaudeCodeBackend(AIBackend):
             "json",
             "--json-schema",
             json_schema,
+            # Answer only: no tools, so no sub-agents or shell commands
+            "--tools",
+            "",
             "--model",
             self.model,
             "--max-budget-usd",

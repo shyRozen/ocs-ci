@@ -46,6 +46,11 @@ def state_root() -> str:
     return os.path.abspath(os.path.expanduser(root))
 
 
+def claude_tmp_dir() -> str:
+    """Return the local directory for Claude Code temp files (not served)."""
+    return os.path.join(state_root(), "claude_tmp")
+
+
 def hosted_base_url() -> str:
     """Return the base URL the hosted root is served at, or '' if not set."""
     return os.environ.get(ENV_HOSTED_URL, "").rstrip("/")

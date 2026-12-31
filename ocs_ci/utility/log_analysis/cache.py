@@ -138,7 +138,12 @@ class AnalysisCache:
             logger.warning(f"Cache write failed for {signature.cache_key}: {e}")
 
     def record_hit(
-        self, signature: FailureSignature, run_id: str = "", jenkins_url: str = ""
+        self,
+        signature: FailureSignature,
+        run_id: str = "",
+        jenkins_url: str = "",
+        report_url: str = "",
+        test_name: str = "",
     ):
         """Record a cache hit with the run that triggered it."""
         path = self._cache_path(signature)
@@ -152,13 +157,16 @@ class AnalysisCache:
             if any(h.get("run_id") == run_id for h in hits if run_id):
                 return
 
-            hits.append(
-                {
-                    "run_id": run_id,
-                    "jenkins_url": jenkins_url,
-                    "hit_at": datetime.now(timezone.utc).isoformat(),
-                }
-            )
+            entry = {
+                "run_id": run_id,
+                "jenkins_url": jenkins_url,
+                "hit_at": datetime.now(timezone.utc).isoformat(),
+            }
+            if report_url:
+                entry["report_url"] = report_url
+            if test_name:
+                entry["test_name"] = test_name
+            hits.append(entry)
             data["hits"] = hits
             data["hit_count"] = len(hits)
 

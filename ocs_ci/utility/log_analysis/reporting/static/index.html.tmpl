@@ -494,8 +494,14 @@ function renderCache() {
       dtd.style.padding = "12px 24px";
       var ul = '<ul class="detail-list">';
       e.hits.forEach(function(h) {
-        var link = h.jenkins_url ? '<a href="'+h.jenkins_url+'" target="_blank">jenkins</a>' : '';
-        ul += '<li><span>'+fmtShort(h.hit_at)+'</span><span>Run: '+h.run_id+'</span><span>'+link+'</span></li>';
+        var reportLink = '';
+        if (h.report_url) {
+          var tn = h.test_name || e.test_name || '';
+          var href = h.report_url + (tn ? '#' + encodeURIComponent(tn) : '');
+          reportLink = '<a href="'+href+'" target="_blank">report</a>';
+        }
+        var jenkinsLink = h.jenkins_url ? '<a href="'+h.jenkins_url+'" target="_blank">jenkins</a>' : '';
+        ul += '<li><span>'+fmtShort(h.hit_at)+'</span><span>Run: '+h.run_id+'</span><span>'+reportLink+'</span><span>'+jenkinsLink+'</span></li>';
       });
       ul += '</ul>';
       dtd.innerHTML = ul;

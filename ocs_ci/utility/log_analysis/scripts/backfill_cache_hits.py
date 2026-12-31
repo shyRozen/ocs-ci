@@ -60,16 +60,25 @@ def backfill(hosted_root: str, state_root: str, months: int = 3) -> dict:
         jenkins_url = run_metadata.get("jenkins_url", "")
         report_ts = report.get("timestamp", "")
 
+        # Derive HTML report URL (relative to hosted root)
+        html_rel = ""
+        if hosted_root in report_path:
+            html_rel = os.path.relpath(report_path, hosted_root)
+            html_rel = html_rel.replace(".json", ".html")
+
         for fa in report.get("failure_analyses", []):
             cache_file_url = fa.get("cache_file", "")
             if not cache_file_url:
                 continue
             cache_key = os.path.splitext(os.path.basename(cache_file_url))[0]
+            test_name = fa.get("test_name", "")
             cache_refs[cache_key].append(
                 {
                     "run_id": run_id,
                     "jenkins_url": jenkins_url,
                     "timestamp": report_ts,
+                    "report_url": html_rel,
+                    "test_name": test_name,
                 }
             )
 
@@ -87,7 +96,12 @@ def backfill(hosted_root: str, state_root: str, months: int = 3) -> dict:
 
         for ref in refs[1:]:
             recorded = _record_hit(
-                cache_path, ref["run_id"], ref["jenkins_url"], ref["timestamp"]
+                cache_path,
+                ref["run_id"],
+                ref["jenkins_url"],
+                ref["timestamp"],
+                report_url=ref.get("report_url", ""),
+                test_name=ref.get("test_name", ""),
             )
             if recorded:
                 result["hits_recorded"] += 1
@@ -109,7 +123,14 @@ def _find_cache_file(state_root: str, cache_key: str) -> str:
     return ""
 
 
-def _record_hit(cache_path: str, run_id: str, jenkins_url: str, timestamp: str) -> bool:
+def _record_hit(
+    cache_path: str,
+    run_id: str,
+    jenkins_url: str,
+    timestamp: str,
+    report_url: str = "",
+    test_name: str = "",
+) -> bool:
     """Record a hit in a cache file. Returns True if newly recorded."""
     try:
         with open(cache_path) as f:
@@ -122,13 +143,16 @@ def _record_hit(cache_path: str, run_id: str, jenkins_url: str, timestamp: str) 
         return False
 
     hit_at = timestamp or datetime.now(timezone.utc).isoformat()
-    hits.append(
-        {
-            "run_id": run_id,
-            "jenkins_url": jenkins_url,
-            "hit_at": hit_at,
-        }
-    )
+    entry = {
+        "run_id": run_id,
+        "jenkins_url": jenkins_url,
+        "hit_at": hit_at,
+    }
+    if report_url:
+        entry["report_url"] = report_url
+    if test_name:
+        entry["test_name"] = test_name
+    hits.append(entry)
     data["hits"] = hits
     data["hit_count"] = len(hits)
 

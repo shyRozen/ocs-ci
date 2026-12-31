@@ -1110,6 +1110,20 @@ function submitFeedback(idx) {
   var status = document.getElementById('fb-status-' + idx);
   status.textContent = '\u2713 Downloaded';
 }
+
+// Deep-link: scroll to a failure card by test name hash fragment
+(function() {
+  var h = decodeURIComponent(location.hash.slice(1));
+  if (!h) return;
+  var cards = document.querySelectorAll('.failure-card');
+  for (var i = 0; i < cards.length; i++) {
+    if (cards[i].dataset.testName === h) {
+      cards[i].classList.add('open');
+      setTimeout(function() { cards[i].scrollIntoView({behavior:'smooth', block:'center'}); }, 100);
+      return;
+    }
+  }
+})();
 </script>
 
 </div><!-- /container -->

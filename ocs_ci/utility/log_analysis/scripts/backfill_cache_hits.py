@@ -66,13 +66,18 @@ def backfill(hosted_root: str, state_root: str, months: int = 3) -> dict:
             html_rel = os.path.relpath(report_path, hosted_root)
             html_rel = html_rel.replace(".json", ".html")
 
+        ocs_version = run_metadata.get("ocs_version", "")
+        version_key = (
+            ocs_version.rsplit(".", 1)[0].replace(".", "_") if ocs_version else ""
+        )
+
         for idx, fa in enumerate(report.get("failure_analyses", []), 1):
             cache_file_url = fa.get("cache_file", "")
             if not cache_file_url:
                 continue
             cache_key = os.path.splitext(os.path.basename(cache_file_url))[0]
             test_name = fa.get("test_name", "")
-            cache_refs[cache_key].append(
+            cache_refs[(cache_key, version_key)].append(
                 {
                     "run_id": run_id,
                     "jenkins_url": jenkins_url,
@@ -80,15 +85,17 @@ def backfill(hosted_root: str, state_root: str, months: int = 3) -> dict:
                     "report_url": html_rel,
                     "test_name": test_name,
                     "failure_index": idx,
+                    "category": fa.get("category", ""),
+                    "confidence": fa.get("confidence", 0),
                 }
             )
 
     # Pass 2: for keys with >1 reference, record hits (skip the first = original)
-    for cache_key, refs in cache_refs.items():
+    for (cache_key, version_key), refs in cache_refs.items():
         if len(refs) < 2:
             continue
 
-        cache_path = _find_cache_file(state_root, cache_key)
+        cache_path = _find_cache_file(state_root, cache_key, version_key)
         if not cache_path:
             continue
 
@@ -113,13 +120,21 @@ def backfill(hosted_root: str, state_root: str, months: int = 3) -> dict:
     return result
 
 
-def _find_cache_file(state_root: str, cache_key: str) -> str:
-    """Find the authoritative cache file by its hash key."""
+def _find_cache_file(state_root: str, cache_key: str, version_key: str = "") -> str:
+    """Find the authoritative cache file by its hash key.
+
+    Prefers the version-specific directory (e.g., 4_21_cache_dir) if
+    version_key is provided, to avoid cross-version mismatches.
+    """
     cache_base = os.path.join(state_root, "cache_dir")
     if not os.path.isdir(cache_base):
         return ""
+    if version_key:
+        path = os.path.join(cache_base, version_key + "_cache_dir", cache_key + ".json")
+        if os.path.isfile(path):
+            return path
     for version_dir in glob.glob(os.path.join(cache_base, "*_cache_dir")):
-        path = os.path.join(version_dir, f"{cache_key}.json")
+        path = os.path.join(version_dir, cache_key + ".json")
         if os.path.isfile(path):
             return path
     return ""

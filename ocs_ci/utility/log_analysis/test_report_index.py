@@ -252,7 +252,8 @@ class TestSearchPage:
           getElementById: function (i) { return els[i]; },
           createElement: el,
           createDocumentFragment: function () { var f = el(); f.frag = true; return f; },
-          querySelectorAll: function () { return []; } };
+          querySelectorAll: function () { return []; },
+          querySelector: function () { return null; } };
         var observer;
         function IntersectionObserver(cb) { observer = this; this.cb = cb; this.on = false; }
         IntersectionObserver.prototype.observe = function () { this.on = true; };

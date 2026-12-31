@@ -493,7 +493,7 @@ function updateHeaderStats(total) {
 }
 
 // Validation API (runs on scanner host, port 8444)
-var VALIDATION_API = typeof location !== "undefined" ? location.protocol + "//" + location.hostname + ":8444" : "";
+var VALIDATION_API = typeof location !== "undefined" ? location.protocol + "//" + location.host + "/api" : "";
 var _validationResults = {};
 
 function triggerValidation(cacheKey, version) {

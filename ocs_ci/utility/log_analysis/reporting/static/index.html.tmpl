@@ -206,7 +206,7 @@ a:hover { text-decoration: underline; }
     <table>
       <thead><tr>
         <th data-csort="test_name">Test Name</th><th data-csort="category">Category</th><th class="num" data-csort="confidence">Confidence</th>
-        <th class="num" data-csort="hit_count">Hits</th><th data-csort="first_seen">First Seen</th><th data-csort="last_hit">Last Hit</th><th>Jira</th>
+        <th class="num" data-csort="hit_count">Hits</th><th data-csort="first_seen">First Seen</th><th data-csort="last_hit">Last Hit</th><th>Jira</th><th>Validate</th>
       </tr></thead>
       <tbody id="cache-rows"></tbody>
     </table>
@@ -492,6 +492,67 @@ function updateHeaderStats(total) {
     '<div class="header-stat"><div class="num">'+total+'</div><div class="label">Reports</div></div>';
 }
 
+// Validation API (runs on scanner host, port 8444)
+var VALIDATION_API = typeof location !== "undefined" ? location.protocol + "//" + location.hostname + ":8444" : "";
+var _validationResults = {};
+
+function triggerValidation(cacheKey, version) {
+  var btnId = "vbtn-" + cacheKey;
+  var btn = $(btnId);
+  btn.textContent = "...";
+  btn.disabled = true;
+
+  fetch(VALIDATION_API + "/validate", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({cache_key: cacheKey, version: version || ""})
+  }).then(function(r) { return r.json(); }).then(function(d) {
+    if (d.status === "started" || d.status === "already_running") {
+      btn.textContent = "Running...";
+      pollValidation(cacheKey);
+    } else {
+      btn.textContent = "Error";
+      btn.disabled = false;
+    }
+  }).catch(function() {
+    btn.textContent = "API offline";
+    btn.disabled = false;
+  });
+}
+
+function pollValidation(cacheKey) {
+  fetch("validations/" + cacheKey + ".json", {cache: "no-cache"})
+    .then(function(r) { return r.ok ? r.json() : null; })
+    .then(function(d) {
+      if (!d || d.status === "running") {
+        setTimeout(function() { pollValidation(cacheKey); }, 5000);
+        return;
+      }
+      _validationResults[cacheKey] = d;
+      var btn = $("vbtn-" + cacheKey);
+      var res = $("vres-" + cacheKey);
+      if (d.status === "complete") {
+        var dec = d.decision || "unknown";
+        btn.textContent = dec;
+        btn.className = "badge badge-" + (dec === "file" ? "filed" : dec === "reject" ? "rejected" : dec === "duplicate" ? "duplicate" : "pending");
+        btn.disabled = true;
+        if (res) {
+          var html = "<strong>" + dec + "</strong>: " + (d.reason || "").slice(0, 200);
+          if (d.duplicate_key) html += ' <a href="https://redhat.atlassian.net/browse/' + d.duplicate_key + '" target="_blank">' + d.duplicate_key + "</a>";
+          if (d.session_url) html += ' <a href="' + d.session_url + '" target="_blank">session</a>';
+          res.innerHTML = html;
+          res.style.display = "block";
+        }
+      } else if (d.status === "error") {
+        btn.textContent = "Error";
+        btn.disabled = false;
+        if (res) { res.textContent = d.error || ""; res.style.display = "block"; }
+      }
+    }).catch(function() {
+      setTimeout(function() { pollValidation(cacheKey); }, 10000);
+    });
+}
+
 // ---- TAB 2: CACHE HITS ----
 var cAll=[], cSortKey="hit_count", cSortAsc=false;
 function initCache() {
@@ -502,8 +563,13 @@ function initCache() {
   $("cf-to").value = today.toISOString().slice(0, 10);
   $("cf-from").value = monthAgo.toISOString().slice(0, 10);
 
-  loadJson("cache_hit_summary.json").then(function(data) {
-    cAll = data.entries || [];
+  Promise.all([
+    loadJson("cache_hit_summary.json"),
+    loadJson("validations/results_index.json").catch(function() { return {}; })
+  ]).then(function(results) {
+    cAll = (results[0].entries || []);
+    var vIdx = results[1] || {};
+    Object.keys(vIdx).forEach(function(k) { _validationResults[k] = vIdx[k]; });
     renderCache();
   }).catch(function(err) { $("cache-error").textContent = "No cache data: "+err.message; });
 
@@ -577,13 +643,46 @@ function renderCache() {
       jiraHtml = badge(e.bug_filing_status);
     }
     cellHtml(tr, jiraHtml);
+    // Validate button
+    var vr = _validationResults[e.cache_key];
+    var vtd = document.createElement("td");
+    if (vr && vr.status === "complete") {
+      var dec = vr.decision || "";
+      vtd.innerHTML = '<span class="badge badge-'+(dec==="file"?"filed":dec==="reject"?"rejected":dec==="duplicate"?"duplicate":"pending")+'">'+dec+'</span>';
+      if (vr.session_url) vtd.innerHTML += ' <a href="'+vr.session_url+'" target="_blank" style="font-size:11px">session</a>';
+    } else {
+      var vbtn = document.createElement("button");
+      vbtn.id = "vbtn-" + e.cache_key;
+      vbtn.textContent = "Validate";
+      vbtn.style.cssText = "font-size:11px;padding:3px 8px;border:1px solid var(--accent);border-radius:4px;background:transparent;color:var(--accent);cursor:pointer";
+      vbtn.onclick = (function(ck){ return function(ev) { ev.stopPropagation(); triggerValidation(ck, ""); }; })(e.cache_key);
+      vtd.appendChild(vbtn);
+    }
+    tr.appendChild(vtd);
     tbody.appendChild(tr);
+
+    // Validation result detail row
+    var vresRow = document.createElement("tr");
+    vresRow.className = "expand-detail";
+    var vresTd = document.createElement("td");
+    vresTd.colSpan = 8;
+    vresTd.id = "vres-" + e.cache_key;
+    vresTd.style.cssText = "display:none;padding:8px 24px;font-size:12px;background:var(--bg)";
+    if (vr && vr.status === "complete") {
+      vresTd.style.display = "block";
+      var rhtml = "<strong>"+vr.decision+"</strong>: "+(vr.reason||"").slice(0,300);
+      if (vr.duplicate_key) rhtml += ' <a href="https://redhat.atlassian.net/browse/'+vr.duplicate_key+'" target="_blank">'+vr.duplicate_key+'</a>';
+      if (vr.session_url) rhtml += ' <a href="'+vr.session_url+'" target="_blank">full session</a>';
+      vresTd.innerHTML = rhtml;
+    }
+    vresRow.appendChild(vresTd);
+    tbody.appendChild(vresRow);
 
     if (e.hits && e.hits.length) {
       var dr = document.createElement("tr");
       dr.className = "expand-detail";
       var dtd = document.createElement("td");
-      dtd.colSpan = 7;
+      dtd.colSpan = 8;
       dtd.style.background = "var(--bg)";
       dtd.style.padding = "12px 24px";
       var ul = '<ul class="detail-list">';

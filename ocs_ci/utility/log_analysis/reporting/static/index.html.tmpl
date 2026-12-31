@@ -202,8 +202,8 @@ a:hover { text-decoration: underline; }
     <div class="error" id="cache-error"></div>
     <table>
       <thead><tr>
-        <th>Test Name</th><th>Category</th><th class="num">Confidence</th>
-        <th class="num" data-sort="hit_count">Hits</th><th>First Seen</th><th>Last Hit</th><th>Jira</th>
+        <th data-csort="test_name">Test Name</th><th data-csort="category">Category</th><th class="num" data-csort="confidence">Confidence</th>
+        <th class="num" data-csort="hit_count">Hits</th><th data-csort="first_seen">First Seen</th><th data-csort="last_hit">Last Hit</th><th>Jira</th>
       </tr></thead>
       <tbody id="cache-rows"></tbody>
     </table>
@@ -437,7 +437,7 @@ function updateHeaderStats(total) {
 }
 
 // ---- TAB 2: CACHE HITS ----
-var cAll=[];
+var cAll=[], cSortKey="hit_count", cSortAsc=false;
 function initCache() {
   loadJson("cache_hit_summary.json").then(function(data) {
     cAll = data.entries || [];
@@ -447,6 +447,17 @@ function initCache() {
   ["cf-cat","cf-min","cf-text"].forEach(function(id) {
     $(id).addEventListener("input", renderCache);
     $(id).addEventListener("change", renderCache);
+  });
+
+  document.querySelectorAll("th[data-csort]").forEach(function(th) {
+    th.addEventListener("click", function() {
+      var key = th.dataset.csort;
+      if (cSortKey === key) { cSortAsc = !cSortAsc; }
+      else { cSortKey = key; cSortAsc = key === "test_name" || key === "category"; }
+      document.querySelectorAll("th[data-csort]").forEach(function(x) { x.textContent = x.textContent.replace(/ [▲▼]$/, ""); });
+      th.textContent += cSortAsc ? " ▲" : " ▼";
+      renderCache();
+    });
   });
 }
 
@@ -460,6 +471,14 @@ function renderCache() {
     if (e.hit_count < minH) return false;
     if (txt && (e.test_name||"").toLowerCase().indexOf(txt)<0) return false;
     return true;
+  });
+
+  filtered.sort(function(a, b) {
+    var av = a[cSortKey], bv = b[cSortKey];
+    if (av == null) av = "";
+    if (bv == null) bv = "";
+    var cmp = typeof av === "number" ? av - bv : String(av).localeCompare(String(bv));
+    return cSortAsc ? cmp : -cmp;
   });
 
   $("cache-count").textContent = filtered.length+" entries";

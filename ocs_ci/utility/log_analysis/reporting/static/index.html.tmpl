@@ -556,10 +556,10 @@ function pollValidation(cacheKey) {
 // ---- TAB 2: CACHE HITS ----
 var cAll=[], cSortKey="hit_count", cSortAsc=false;
 function initCache() {
-  // Set default date range: 1 month ago to today
+  // Set default date range: 3 months ago to today
   var today = new Date();
   var monthAgo = new Date(today);
-  monthAgo.setMonth(monthAgo.getMonth() - 1);
+  monthAgo.setMonth(monthAgo.getMonth() - 3);
   $("cf-to").value = today.toISOString().slice(0, 10);
   $("cf-from").value = monthAgo.toISOString().slice(0, 10);
 

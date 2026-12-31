@@ -142,6 +142,9 @@ def validate(
         "reason": validation.get("reason", ""),
         "duplicate_key": validation.get("duplicate_key"),
         "jira_searches": validation.get("jira_searches_performed", []),
+        "reclassification": validation.get("reclassification", {}),
+        "code_changes": validation.get("code_changes", {}),
+        "report_updates": validation.get("report_updates", {}),
         "improved_bug_details": validation.get("improved_bug_details", {}),
         "session_url": session_url,
         "completed_at": datetime.now(timezone.utc).isoformat(),
@@ -172,6 +175,9 @@ def _update_results_index(result_dir: str, cache_key: str, result: dict):
             index = json.load(f)
     except (json.JSONDecodeError, OSError):
         index = {}
+    reclass = result.get("reclassification", {})
+    code = result.get("code_changes", {})
+    report_upd = result.get("report_updates", {})
     index[cache_key] = {
         "status": result.get("status", ""),
         "decision": result.get("decision", ""),
@@ -180,6 +186,11 @@ def _update_results_index(result_dir: str, cache_key: str, result: dict):
         "session_url": result.get("session_url", ""),
         "completed_at": result.get("completed_at", ""),
         "test_name": result.get("test_name", ""),
+        "reclassify": reclass.get("new_category") if reclass.get("recommended") else None,
+        "reclassify_reason": reclass.get("explanation", "") if reclass.get("recommended") else None,
+        "code_change": code.get("description", "") if code.get("needed") else None,
+        "code_file": code.get("file", "") if code.get("needed") else None,
+        "report_notes": report_upd.get("notes", "") if report_upd.get("needed") else None,
     }
     try:
         with open(index_path, "w") as f:

@@ -93,7 +93,13 @@ description to judge whether it describes the same underlying defect — not jus
    - Ensure all DFBUGS fields are filled accurately based on the evidence
    - The description should be in Jira markup format (h2., *bold*, {noformat}, etc.)
 
-4. **Return your decision** as a JSON object (and nothing else after the JSON):
+4. **Assess whether the original classification needs correction.** Consider:
+   - Should the category change? (e.g., product_bug → test_bug if the test uses a deprecated API)
+   - Is the test doing something no longer supported by the product?
+   - Does the test code need changes? If so, describe what file, what function, and what to change.
+   - Should the root cause or recommended action in the original report be updated?
+
+5. **Return your decision** as a JSON object (and nothing else after the JSON):
 
 ```json
 {
@@ -103,6 +109,25 @@ description to judge whether it describes the same underlying defect — not jus
     "jira_searches_performed": [
         {"jql": "the query you ran", "results_count": 5, "relevant_matches": ["DFBUGS-1234"]}
     ],
+    "reclassification": {
+        "recommended": true or false,
+        "original_category": "product_bug",
+        "new_category": "test_bug or infra_issue or flaky_test or product_bug",
+        "explanation": "Why the category should change — e.g., the test relies on a feature removed in ODF 4.19, so this is a test bug not a product bug"
+    },
+    "code_changes": {
+        "needed": true or false,
+        "file": "tests/functional/path/to/test_file.py",
+        "function": "test_function_name",
+        "description": "What needs to change and why — e.g., add skipif for ODF >= 4.19 since the ConfigMap was replaced by CNPG",
+        "suggestion": "Concise code change description or diff snippet"
+    },
+    "report_updates": {
+        "needed": true or false,
+        "updated_root_cause": "Corrected root cause if the original was wrong or incomplete, null otherwise",
+        "updated_recommended_action": "Corrected recommended action, null otherwise",
+        "notes": "Any additional findings that should be noted — e.g., this was fixed in a newer build, or the behavior changed in a specific version"
+    },
     "improved_bug_details": {
         "bug_subject": "ODF: <improved concise title>",
         "description": "<improved description with log quotes in Jira markup>",
@@ -130,8 +155,10 @@ description to judge whether it describes the same underlying defect — not jus
 
 Decision criteria:
 - **file**: This is a genuine product bug with no existing Jira match
-- **reject**: This is NOT a product bug (misclassified as infra/test/flaky) or the evidence is too weak
-- **duplicate**: An existing DFBUGS issue covers this exact defect (provide the key)
+- **reject**: This is NOT a product bug (misclassified as infra/test/flaky) or the evidence is too weak. Always include `reclassification` with the correct category.
+- **duplicate**: An existing DFBUGS issue covers this exact defect (provide the key). If the duplicate is resolved/closed, note whether the fix applies to this version.
 
-IMPORTANT: Always include `improved_bug_details` even for reject/duplicate decisions,
-using the original values if no improvement is needed.
+IMPORTANT:
+- Always include `improved_bug_details` even for reject/duplicate decisions.
+- Always include `reclassification`, `code_changes`, and `report_updates` sections (set `recommended`/`needed` to false if no changes needed).
+- For reject decisions, `reclassification` is especially important — explain what the correct category is and why.

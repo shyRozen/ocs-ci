@@ -548,10 +548,7 @@ function pollValidation(cacheKey) {
         if (d.session_url) cellHtml += ' <a href="'+d.session_url+'" target="_blank" style="font-size:11px">session</a>';
         btn.parentNode.innerHTML = cellHtml;
         if (res) {
-          var html = "<strong>" + dec + "</strong>: " + (d.reason || "").slice(0, 200);
-          if (d.duplicate_key) html += ' <a href="https://redhat.atlassian.net/browse/' + d.duplicate_key + '" target="_blank">' + d.duplicate_key + "</a>";
-          if (d.session_url) html += ' <a href="' + d.session_url + '" target="_blank">full session</a>';
-          res.innerHTML = html;
+          res.innerHTML = buildValidationDetail(d);
           res.style.display = "block";
         }
       } else if (d.status === "error") {
@@ -562,6 +559,17 @@ function pollValidation(cacheKey) {
     }).catch(function() {
       setTimeout(function() { pollValidation(cacheKey); }, 10000);
     });
+}
+
+function buildValidationDetail(d) {
+  var dec = d.decision || "unknown";
+  var html = "<strong>" + dec + "</strong>: " + (d.reason || "");
+  if (d.duplicate_key) html += '<br>Duplicate: <a href="https://redhat.atlassian.net/browse/' + d.duplicate_key + '" target="_blank">' + d.duplicate_key + "</a>";
+  if (d.reclassify) html += '<br><span class="badge badge-' + d.reclassify + '">→ ' + d.reclassify.replace(/_/g," ") + '</span> ' + (d.reclassify_reason || "");
+  if (d.code_change) html += '<br><strong>Code change needed:</strong> ' + (d.code_file ? '<code>' + d.code_file + '</code> — ' : '') + d.code_change;
+  if (d.report_notes) html += '<br><strong>Notes:</strong> ' + d.report_notes;
+  if (d.session_url) html += '<br><a href="' + d.session_url + '" target="_blank">Full validation session</a>';
+  return html;
 }
 
 // ---- TAB 2: CACHE HITS ----
@@ -681,10 +689,7 @@ function renderCache() {
     vresTd.style.cssText = "display:none;padding:8px 24px;font-size:12px;background:var(--bg)";
     if (vr && vr.status === "complete") {
       vresTd.style.display = "block";
-      var rhtml = "<strong>"+vr.decision+"</strong>: "+(vr.reason||"").slice(0,300);
-      if (vr.duplicate_key) rhtml += ' <a href="https://redhat.atlassian.net/browse/'+vr.duplicate_key+'" target="_blank">'+vr.duplicate_key+'</a>';
-      if (vr.session_url) rhtml += ' <a href="'+vr.session_url+'" target="_blank">full session</a>';
-      vresTd.innerHTML = rhtml;
+      vresTd.innerHTML = buildValidationDetail(vr);
     }
     vresRow.appendChild(vresTd);
     tbody.appendChild(vresRow);

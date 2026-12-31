@@ -368,8 +368,9 @@ class BugFiler:
 
         if bug_details.get("steps_to_reproduce"):
             parts.append("h2. Steps to Reproduce")
-            for i, step in enumerate(bug_details["steps_to_reproduce"], 1):
-                parts.append(f"# {step}")
+            for step in bug_details["steps_to_reproduce"]:
+                clean = re.sub(r"^\d+\.\s*", "", step)
+                parts.append(f"# {clean}")
             parts.append("")
 
         if bug_details.get("actual_results"):

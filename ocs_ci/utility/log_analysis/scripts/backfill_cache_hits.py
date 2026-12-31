@@ -26,20 +26,29 @@ log = logging.getLogger(__name__)
 def backfill(hosted_root: str, state_root: str, months: int = 3) -> dict:
     """Scan JSON reports and backfill cache hit records.
 
+    Strategy: collect all cache_file references across reports, grouped
+    by cache key. For each key referenced by multiple reports, the first
+    (oldest) is the original classification and each subsequent reference
+    is a cache hit.
+
     Returns dict with counts: reports_scanned, hits_recorded, already_present.
     """
+    from collections import defaultdict
+
     cutoff = time.time() - (months * 30 * 86400)
     result = {"reports_scanned": 0, "hits_recorded": 0, "already_present": 0}
 
     pattern = os.path.join(hosted_root, "*", "*", "ai_analysis_report*.json")
     report_files = sorted(glob.glob(pattern))
 
+    # Pass 1: collect all cache_file references
+    cache_refs = defaultdict(list)
+
     for report_path in report_files:
         try:
             mtime = os.path.getmtime(report_path)
             if mtime < cutoff:
                 continue
-
             with open(report_path) as f:
                 report = json.load(f)
         except (json.JSONDecodeError, OSError):
@@ -52,20 +61,34 @@ def backfill(hosted_root: str, state_root: str, months: int = 3) -> dict:
         report_ts = report.get("timestamp", "")
 
         for fa in report.get("failure_analyses", []):
-            if not fa.get("cache_hit", False):
-                continue
-
             cache_file_url = fa.get("cache_file", "")
             if not cache_file_url:
                 continue
-
             cache_key = os.path.splitext(os.path.basename(cache_file_url))[0]
+            cache_refs[cache_key].append(
+                {
+                    "run_id": run_id,
+                    "jenkins_url": jenkins_url,
+                    "timestamp": report_ts,
+                }
+            )
 
-            cache_path = _find_cache_file(state_root, cache_key)
-            if not cache_path:
-                continue
+    # Pass 2: for keys with >1 reference, record hits (skip the first = original)
+    for cache_key, refs in cache_refs.items():
+        if len(refs) < 2:
+            continue
 
-            recorded = _record_hit(cache_path, run_id, jenkins_url, report_ts)
+        cache_path = _find_cache_file(state_root, cache_key)
+        if not cache_path:
+            continue
+
+        # Sort by timestamp so oldest is first (the original classification)
+        refs.sort(key=lambda r: r.get("timestamp", ""))
+
+        for ref in refs[1:]:
+            recorded = _record_hit(
+                cache_path, ref["run_id"], ref["jenkins_url"], ref["timestamp"]
+            )
             if recorded:
                 result["hits_recorded"] += 1
             else:

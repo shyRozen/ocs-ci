@@ -516,6 +516,7 @@ function renderCache() {
         var reportLink = '';
         if (h.report_url) {
           var tn = h.test_name || e.test_name || '';
+          if (tn.indexOf('::') >= 0) tn = tn.split('::').pop();
           var href = h.report_url + (tn ? '#' + encodeURIComponent(tn) : '');
           reportLink = '<a href="'+href+'" target="_blank">report</a>';
         }

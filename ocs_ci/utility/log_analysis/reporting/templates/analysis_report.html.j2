@@ -1111,15 +1111,26 @@ function submitFeedback(idx) {
   status.textContent = '\u2713 Downloaded';
 }
 
-// Deep-link: scroll to a failure card by test name hash fragment
+// Deep-link: scroll to a failure card by test name or index hash fragment
 (function() {
   var h = decodeURIComponent(location.hash.slice(1));
   if (!h) return;
+  // Try exact id match first (e.g., #failure-3)
+  var el = document.getElementById(h);
+  if (el && el.classList.contains('failure-card')) {
+    el.classList.add('open');
+    setTimeout(function() { el.scrollIntoView({behavior:'smooth', block:'center'}); }, 100);
+    return;
+  }
+  // Try matching by test name (short name from data-test-name, or full classname::name)
+  var short = h.indexOf('::') >= 0 ? h.split('::').pop() : h;
   var cards = document.querySelectorAll('.failure-card');
   for (var i = 0; i < cards.length; i++) {
-    if (cards[i].dataset.testName === h) {
+    var tn = cards[i].dataset.testName || '';
+    if (tn === h || tn === short) {
       cards[i].classList.add('open');
-      setTimeout(function() { cards[i].scrollIntoView({behavior:'smooth', block:'center'}); }, 100);
+      var card = cards[i];
+      setTimeout(function() { card.scrollIntoView({behavior:'smooth', block:'center'}); }, 100);
       return;
     }
   }

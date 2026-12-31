@@ -283,9 +283,13 @@ def rebuild_cache_summary(sr: str, hr: str) -> int:
                     "confidence": analysis.get("confidence", 0),
                     "hit_count": hit_count,
                     "first_seen": (
-                        datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
-                        if ts
-                        else ""
+                        hits[0].get("hit_at", "")
+                        if hits
+                        else (
+                            datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
+                            if ts
+                            else ""
+                        )
                     ),
                     "last_hit": hits[-1].get("hit_at", "") if hits else "",
                     "hits": hits,

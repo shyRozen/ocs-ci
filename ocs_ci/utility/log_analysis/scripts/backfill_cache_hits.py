@@ -67,9 +67,8 @@ def backfill(hosted_root: str, state_root: str, months: int = 3) -> dict:
             html_rel = html_rel.replace(".json", ".html")
 
         ocs_version = run_metadata.get("ocs_version", "")
-        version_key = (
-            ocs_version.rsplit(".", 1)[0].replace(".", "_") if ocs_version else ""
-        )
+        vparts = ocs_version.split(".")
+        version_key = vparts[0] + "_" + vparts[1] if len(vparts) >= 2 else ""
 
         for idx, fa in enumerate(report.get("failure_analyses", []), 1):
             cache_file_url = fa.get("cache_file", "")

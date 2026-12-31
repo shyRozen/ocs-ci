@@ -543,13 +543,14 @@ function pollValidation(cacheKey) {
       var res = $("vres-" + cacheKey);
       if (d.status === "complete") {
         var dec = d.decision || "unknown";
-        btn.textContent = dec;
-        btn.className = "badge badge-" + (dec === "file" ? "filed" : dec === "reject" ? "rejected" : dec === "duplicate" ? "duplicate" : "pending");
-        btn.disabled = true;
+        var badgeCls = dec === "file" ? "filed" : dec === "reject" ? "rejected" : dec === "duplicate" ? "duplicate" : "pending";
+        var cellHtml = '<span class="badge badge-'+badgeCls+'">'+dec+'</span>';
+        if (d.session_url) cellHtml += ' <a href="'+d.session_url+'" target="_blank" style="font-size:11px">session</a>';
+        btn.parentNode.innerHTML = cellHtml;
         if (res) {
           var html = "<strong>" + dec + "</strong>: " + (d.reason || "").slice(0, 200);
           if (d.duplicate_key) html += ' <a href="https://redhat.atlassian.net/browse/' + d.duplicate_key + '" target="_blank">' + d.duplicate_key + "</a>";
-          if (d.session_url) html += ' <a href="' + d.session_url + '" target="_blank">session</a>';
+          if (d.session_url) html += ' <a href="' + d.session_url + '" target="_blank">full session</a>';
           res.innerHTML = html;
           res.style.display = "block";
         }

@@ -464,6 +464,45 @@ def _log_process_result(proc, run: dict, output_path: str, log_path: str):
         )
 
 
+def _file_bugs_for_completed(completed_entries: list, args):
+    """Run bug filing for each successfully completed run."""
+    from ocs_ci.utility.log_analysis.integrations.bug_filer import BugFiler
+
+    filer = BugFiler(
+        jira_config_path=args.jira_config,
+        hosted_root=hosted_root(),
+        hosted_url=os.environ.get("OCSCI_LOG_ANALYSIS_HOSTED_URL", ""),
+        state_dir=state_root(),
+        dry_run=getattr(args, "bug_filing_dry_run", False),
+        min_hits=getattr(args, "bug_filing_min_hits", 2),
+    )
+
+    for entry in completed_entries:
+        output_path = entry.get("output_path", "")
+        json_path = os.path.splitext(output_path)[0] + ".json"
+        if not os.path.isfile(json_path):
+            continue
+        try:
+            result = filer.process_run(json_path)
+            if result["filed"]:
+                log.info(
+                    f"  Bug filing: filed {', '.join(result['filed'])} "
+                    f"for {entry.get('logs_dir', '')}"
+                )
+            if result["duplicates"]:
+                log.info(
+                    f"  Bug filing: duplicates {', '.join(result['duplicates'])} "
+                    f"for {entry.get('logs_dir', '')}"
+                )
+            if result["rejected"]:
+                log.info(
+                    f"  Bug filing: {result['rejected']} rejected "
+                    f"for {entry.get('logs_dir', '')}"
+                )
+        except Exception as e:
+            log.error(f"  Bug filing failed for {entry.get('logs_dir', '')}: {e}")
+
+
 def _is_pid_alive(pid: int) -> bool:
     """Check if a process with the given PID is still running."""
     try:
@@ -481,9 +520,10 @@ def _reap_workers(
     - Dead PIDs: moved from in_progress to processed (status based on output file).
     - Workers running > long_run_hours: added to long_run list (stay in in_progress).
 
-    Returns number of reaped (dead) workers.
+    Returns list of successfully completed entries (for bug filing) and total reaped count.
     """
-    reaped = 0
+    reaped = []
+    reaped_count = 0
     still_active = []
     long_run_xmls = {r["xml_path"] for r in state.get("long_run", [])}
 
@@ -509,7 +549,9 @@ def _reap_workers(
                 f"  Worker PID {pid} finished ({status}): "
                 f"{entry.get('logs_dir', '')}"
             )
-            reaped += 1
+            if success:
+                reaped.append(entry)
+            reaped_count += 1
         else:
             still_active.append(entry)
 
@@ -542,7 +584,7 @@ def _reap_workers(
         except (ValueError, TypeError):
             pass
 
-    return reaped
+    return reaped, reaped_count
 
 
 def cleanup_claude_tmp(
@@ -645,6 +687,7 @@ def scan(args):
     - Launch new workers up to available slots (parallel - in_progress)
     - Save state and exit immediately (don't wait for workers)
     """
+    _scan_start_time = time.monotonic()
     now = datetime.now().astimezone().isoformat()
 
     # Step 0: Daily state backup
@@ -668,9 +711,18 @@ def scan(args):
 
     # Step 2: Load state and reap finished workers
     state = load_state(args.state_file)
-    reaped = _reap_workers(state, now, args.long_run_hours)
-    if reaped:
-        log.info(f"Reaped {reaped} finished worker(s)")
+    completed_entries, reaped_count = _reap_workers(state, now, args.long_run_hours)
+    if reaped_count:
+        log.info(f"Reaped {reaped_count} finished worker(s)")
+
+    # Step 2b: Bug filing for completed runs
+    if (
+        completed_entries
+        and not args.no_bug_filing
+        and args.jira_config
+        and not args.dry_run
+    ):
+        _file_bugs_for_completed(completed_entries, args)
 
     active_count = len(state["in_progress"])
     long_run_count = len(state.get("long_run", []))
@@ -810,6 +862,24 @@ def scan(args):
         f"Launched {launched} worker(s), " f"{total_active} active, {remaining} pending"
     )
 
+    # Write dashboard data files
+    if not args.dry_run:
+        try:
+            from ocs_ci.utility.log_analysis.reporting.index import (
+                rebuild_cache_summary,
+                rebuild_bug_summary,
+                write_scanner_status,
+            )
+
+            hr = hosted_root()
+            sr = state_root()
+            scan_elapsed = time.monotonic() - _scan_start_time
+            write_scanner_status(state, hr, scan_elapsed)
+            rebuild_cache_summary(sr, hr)
+            rebuild_bug_summary(sr, hr)
+        except Exception as e:
+            log.debug(f"Dashboard data generation failed (non-fatal): {e}")
+
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
@@ -903,6 +973,22 @@ def main(argv=None):
         "--dry-run",
         action="store_true",
         help="List what would be analyzed without running",
+    )
+    parser.add_argument(
+        "--no-bug-filing",
+        action="store_true",
+        help="Disable automatic DFBUGS filing for product_bug classifications",
+    )
+    parser.add_argument(
+        "--bug-filing-dry-run",
+        action="store_true",
+        help="Run bug validation but don't actually create Jira issues",
+    )
+    parser.add_argument(
+        "--bug-filing-min-hits",
+        type=int,
+        default=2,
+        help="Min times a failure must be seen before filing a bug (default: 2)",
     )
     parser.add_argument(
         "--no-git-pull",

@@ -10,8 +10,9 @@ This module automates that process. Given a test run (either a remote log URL or
 2. **Matches** failures against known issue regex patterns (instant, no cost)
 3. **Classifies** remaining failures using AI (Claude) into categories: `product_bug`, `test_bug`, `infra_issue`, `flaky_test`, or `unknown` — when must-gather data is available, the pipeline pre-resolves all paths and Claude investigates Ceph status, pod logs, and cluster state directly
 4. **Searches Jira** for existing bugs that match each failure
-5. **Tracks history** across runs to detect flaky tests and regressions
-6. **Generates reports** in Markdown, JSON, or HTML -- HTML reports feature interactive collapsible failure cards, color-coded category badges, pass rate progress bars, and Chart.js graphs for trend analysis
+5. **Files DFBUGS automatically** for confirmed product bugs — a second AI agent validates the classification, searches Jira for duplicates, improves the bug report, and creates the issue
+6. **Tracks history** across runs to detect flaky tests and regressions
+7. **Generates reports** in Markdown, JSON, or HTML -- HTML reports feature interactive collapsible failure cards, color-coded category badges, pass rate progress bars, and Chart.js graphs for trend analysis
 
 The result is a structured report that tells you *why* each test failed, whether it's a known issue, and what to do about it -- in seconds rather than hours.
 
@@ -143,6 +144,23 @@ This produces significantly more accurate classifications because Claude can cor
 The pipeline always tries agentic mode first (even without must-gather data). If agentic classification fails, it falls back to non-agentic single-turn classification.
 
 **Bug details for product bugs.** When a failure is classified as `product_bug`, the AI generates a structured DFBUGS-compatible bug report with all form fields pre-filled: bug subject, detailed description with log quotes, platform, deployment type, component versions, impact assessment, workaround, reproducibility, steps to reproduce, actual/expected results, and additional diagnostic data. Bug details appear as a collapsible red "Show Bug Details" button in the HTML report. Individual bug detail JSON files can also be written to a shared directory via `--bug-details-dir`.
+
+**Automatic DFBUGS filing.** When the scanner finishes analyzing a run, it can automatically file DFBUGS Jira issues for `product_bug` classifications with confidence >= 85%. For each candidate, a separate agentic Claude call:
+
+1. **Searches Jira** for duplicates — runs multiple JQL queries against DFBUGS (by error message, bug subject, component + symptom, scoped to the last 90 days) and reads the actual issue descriptions to judge if they are true duplicates
+2. **Validates** the classification — investigates the must-gather to verify this is a real product defect, not infra/test/flaky
+3. **Improves** the bug report — sharpens the title, adds concrete log quotes, ensures all DFBUGS fields are accurate
+
+Based on the agent's decision:
+- **file** — creates a DFBUGS issue with all form fields filled, adds the issue link to the HTML/JSON report, records the filing in the cache record and a persistent state file
+- **reject** — logs the reason, annotates the report, marks the cache record so the same signature isn't re-evaluated
+- **duplicate** — links the existing DFBUGS issue in the report
+
+The validation session transcript is saved to `bug_sessions/` under the run directory and linked from the report, so reviewers can see exactly why a bug was filed or rejected.
+
+Enable with `--jira-config ~/jira.cfg` on the scanner. Disable with `--no-bug-filing`. Test with `--bug-filing-dry-run` (validates but doesn't create Jira issues). Only fresh (non-cached) classifications are considered — cache hits are skipped since the bug was presumably already filed on first occurrence.
+
+Cost: ~$1-3 per product_bug validated (agentic call with Jira search + must-gather investigation).
 
 **Suggested fixes for test bugs.** When a failure is classified as `test_bug`, the AI generates a suggested code fix. If the upstream ocs-ci repo is accessible (cloned automatically to `~/.ocs-ci/upstream-repo/ocs-ci`), the AI reads the actual source file from the matching release branch using `git show` to verify the bug exists and produce an accurate fix. It also checks `master` to determine if the fix already exists and just needs a cherry-pick. The suggested fix includes:
 - **File and function** where the change goes
@@ -311,7 +329,7 @@ The scanner (and the CLI, when pointed at it) writes reports to a local director
 
 The web server must serve the hosted root over HTTPS (TLS 1.2 or higher, a valid certificate, bound to a specific address and not `0.0.0.0`). Hosted files are world-readable.
 
-Each run is written to `<hosted root>/<cluster>/<run_id>/` (`ai_analysis_report_<n>.html`, `ai_analysis_report_<n>.json`, `ai_analysis_<n>.log`, `report_meta.json`, `sessions/`, `evidence/`, `cache/`). `cache/` holds a copy of each cache record the report links to, because the cache itself is not served. `<hosted root>/index.html` is a search page over `reports_index.json`. Both are maintained by `--update-index`. `<n>` is the number in the JUnit XML file name (`test_results_<n>.xml`; `upgrade_test_results_<n>.xml` gives `ai_analysis_report_upgrade_<n>.html`), the same naming the scanner used on the old log server. The scanner always writes the JSON report (same data as the HTML) next to the HTML report; it is not linked from the search page. Runs analysed before this was added have no JSON file.
+Each run is written to `<hosted root>/<cluster>/<run_id>/` (`ai_analysis_report_<n>.html`, `ai_analysis_report_<n>.json`, `ai_analysis_<n>.log`, `report_meta.json`, `sessions/`, `evidence/`, `cache/`, `bug_sessions/`). `cache/` holds a copy of each cache record the report links to, because the cache itself is not served. `<hosted root>/index.html` is a search page over `reports_index.json`. Both are maintained by `--update-index`. `<n>` is the number in the JUnit XML file name (`test_results_<n>.xml`; `upgrade_test_results_<n>.xml` gives `ai_analysis_report_upgrade_<n>.html`), the same naming the scanner used on the old log server. The scanner always writes the JSON report (same data as the HTML) next to the HTML report; it is not linked from the search page. Runs analysed before this was added have no JSON file.
 
 Run directories whose run date is older than 90 days are deleted by the scanner (`--retention-days`, 0 keeps everything). The cleanup can also run alone:
 
@@ -470,7 +488,8 @@ ocs_ci/utility/log_analysis/
 |       |-- classify_failure.j2          # Non-agentic failure classification prompt (fallback)
 |       |-- classify_failure_agentic.j2  # Agentic prompt with must-gather investigation
 |       |-- classify_failure_ui.j2       # Agentic prompt for UI tests (DOM/screenshots)
-|       +-- run_summary.j2              # Run summary prompt
+|       |-- run_summary.j2              # Run summary prompt
+|       +-- validate_bug.j2             # Bug validation + Jira search + improvement prompt
 |
 |-- analysis/                    # Analysis engines
 |   |-- failure_classifier.py    # Classification pipeline orchestrator
@@ -487,6 +506,7 @@ ocs_ci/utility/log_analysis/
 |
 |-- integrations/                # External integrations
 |   |-- jira_search.py           # Search Jira for matching bugs
+|   |-- bug_filer.py             # Automatic DFBUGS filing with AI validation
 |   |-- ci_hook.py               # pytest plugin for CI post-session analysis
 |   +-- scanner.py               # Cron-driven scanner for unprocessed test runs
 |
@@ -559,6 +579,9 @@ fa.bug_details               # {} or DFBUGS form dict (product_bug only)
 fa.suggested_fix             # {} or {file, function, line, diff, ...} (test_bug only)
 fa.cache_file                # "" or path/URL to cache file (cache hits only)
 fa.cache_test                # "" or original test name (when cache hit from different test)
+fa.filed_jira_key            # "" or "DFBUGS-3456" (auto-filed or duplicate)
+fa.bug_filing_status         # "" or "file" / "reject" / "duplicate:DFBUGS-1234"
+fa.bug_validation_session    # "" or URL to the validation session transcript
 ```
 
 ### Report generation

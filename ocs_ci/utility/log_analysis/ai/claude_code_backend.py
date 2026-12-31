@@ -343,6 +343,54 @@ class ClaudeCodeBackend(AIBackend):
         result = self._call_claude(prompt, SUMMARY_SCHEMA, context="run_summary")
         return result.get("summary", "")
 
+    def validate_bug(
+        self,
+        test_name: str,
+        test_class: str,
+        squad: str,
+        confidence: float,
+        root_cause_summary: str,
+        evidence: list,
+        traceback: str,
+        bug_details: dict,
+        run_metadata: dict = None,
+        must_gather_url: str = "",
+        jira_config_path: str = "",
+    ) -> dict:
+        """Validate a product_bug classification via agentic Jira search + investigation.
+
+        Returns dict with keys: decision, reason, duplicate_key,
+        jira_searches_performed, improved_bug_details, session_id, session_text
+        """
+        template = self.jinja_env.get_template("validate_bug.j2")
+        prompt = template.render(
+            test_name=test_name,
+            test_class=test_class,
+            squad=squad or "Unknown",
+            confidence=confidence,
+            root_cause_summary=root_cause_summary,
+            evidence=evidence,
+            traceback=traceback,
+            bug_details=bug_details,
+            run_metadata=run_metadata,
+            must_gather_url=must_gather_url,
+            jira_config_path=jira_config_path,
+        )
+
+        result = self._call_claude_agentic(
+            prompt, context=f"validate_bug:{test_name}", allowed_tools="Bash"
+        )
+
+        return {
+            "decision": result.get("decision", "reject"),
+            "reason": result.get("reason", ""),
+            "duplicate_key": result.get("duplicate_key"),
+            "jira_searches_performed": result.get("jira_searches_performed", []),
+            "improved_bug_details": result.get("improved_bug_details", bug_details),
+            "session_id": result.get("session_id", ""),
+            "session_text": result.get("session_text", ""),
+        }
+
     def _call_claude(self, prompt: str, json_schema: str, context: str = "") -> dict:
         """
         Call claude CLI in non-interactive mode.

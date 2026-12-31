@@ -184,6 +184,10 @@ body {
 .badge-cache:hover { opacity: 0.8; }
 .badge-new { background: #eff6ff; color: #2563eb; border: 1px solid #bfdbfe; text-decoration: none; }
 .badge-new:hover { opacity: 0.8; }
+.badge-jira { background: #fef2f2; color: #dc2626; border: 1px solid #fecaca; text-decoration: none; font-weight: 600; }
+.badge-jira:hover { opacity: 0.8; }
+.badge-session { background: #f8fafc; color: #64748b; border: 1px solid #e2e8f0; text-decoration: none; font-size: 10px; }
+.badge-session:hover { opacity: 0.8; }
 .confidence {
   font-size: 12px;
   color: var(--text-secondary);
@@ -631,6 +635,8 @@ body {
       <button class="copy-btn" onclick="event.stopPropagation();navigator.clipboard.writeText('{{ fa.test_result.name | e }}');var b=this;b.textContent='\u2713';setTimeout(function(){b.textContent='\u{1F4CB}'},1500)" title="Copy test name">&#x1F4CB;</button>
       <span class="badge badge-{{ fa.category.value }}">{{ fa.category.value | replace('_', ' ') }}</span>
       {% if fa.cache_file %}<a href="{{ fa.cache_file }}" class="badge {% if fa.cache_hit %}badge-cache{% else %}badge-new{% endif %}" target="_blank" onclick="event.stopPropagation()">{% if fa.cache_hit %}cache{% else %}new{% endif %}</a>{% endif %}
+      {% if fa.filed_jira_key %}<a href="https://redhat.atlassian.net/browse/{{ fa.filed_jira_key }}" class="badge badge-jira" target="_blank" onclick="event.stopPropagation()" title="{% if fa.bug_filing_status and fa.bug_filing_status.startswith('duplicate') %}Duplicate{% else %}Filed{% endif %}">{{ fa.filed_jira_key }}</a>{% endif %}
+      {% if fa.bug_validation_session %}<a href="{{ fa.bug_validation_session }}" class="badge badge-session" target="_blank" onclick="event.stopPropagation()" title="Bug validation session">validation</a>{% endif %}
       <span class="confidence">{{ "%.0f" | format(fa.confidence * 100) }}%</span>
       <span class="chevron">&#9654;</span>
     </div>

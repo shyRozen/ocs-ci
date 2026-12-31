@@ -227,6 +227,132 @@ def cleanup_expired(root: str, retention_days: int, now: datetime = None) -> int
     return len(removed)
 
 
+def rebuild_cache_summary(sr: str, hr: str) -> int:
+    """Build cache_hit_summary.json from all cache files in state_root.
+
+    Writes the summary to hosted_root so the dashboard can fetch it.
+    Returns the number of entries with at least one hit.
+    """
+    entries = []
+    cache_base = os.path.join(sr, "cache_dir")
+    if not os.path.isdir(cache_base):
+        return 0
+
+    bug_state = {}
+    bug_state_path = os.path.join(sr, "bug_filing_state.json")
+    if os.path.isfile(bug_state_path):
+        try:
+            with open(bug_state_path) as f:
+                bug_state = json.load(f)
+        except (json.JSONDecodeError, OSError):
+            pass
+
+    filed = bug_state.get("filed", {})
+    rejected = bug_state.get("rejected", {})
+
+    for version_dir in sorted(glob.glob(os.path.join(cache_base, "*_cache_dir"))):
+        for cache_file in sorted(glob.glob(os.path.join(version_dir, "*.json"))):
+            try:
+                with open(cache_file) as f:
+                    data = json.load(f)
+            except (json.JSONDecodeError, OSError):
+                continue
+
+            cache_key = os.path.splitext(os.path.basename(cache_file))[0]
+            analysis = data.get("analysis", {})
+            hit_count = data.get("hit_count", 0)
+            hits = data.get("hits", [])
+            ts = data.get("timestamp", 0)
+
+            jira_key = data.get("jira_key", "")
+            status = ""
+            if cache_key in filed:
+                jira_key = jira_key or filed[cache_key].get("jira_key", "")
+                dup = filed[cache_key].get("duplicate", False)
+                status = "duplicate" if dup else "filed"
+            elif cache_key in rejected:
+                status = "rejected"
+            elif data.get("bug_filing_rejected"):
+                status = "rejected"
+
+            entries.append(
+                {
+                    "cache_key": cache_key,
+                    "test_name": data.get("test_name", ""),
+                    "category": analysis.get("category", ""),
+                    "confidence": analysis.get("confidence", 0),
+                    "hit_count": hit_count,
+                    "first_seen": (
+                        datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
+                        if ts
+                        else ""
+                    ),
+                    "last_hit": hits[-1].get("hit_at", "") if hits else "",
+                    "hits": hits,
+                    "jira_key": jira_key,
+                    "bug_filing_status": status,
+                }
+            )
+
+    entries.sort(key=lambda e: e["hit_count"], reverse=True)
+    summary = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "entries": entries,
+    }
+    _write_json_atomic(os.path.join(hr, "cache_hit_summary.json"), summary)
+    return sum(1 for e in entries if e["hit_count"] > 0)
+
+
+def rebuild_bug_summary(sr: str, hr: str) -> None:
+    """Build bug_filing_summary.json from bug_filing_state.json."""
+    path = os.path.join(sr, "bug_filing_state.json")
+    if not os.path.isfile(path):
+        return
+    try:
+        with open(path) as f:
+            state = json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return
+
+    summary = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "filed": list(state.get("filed", {}).values()),
+        "rejected": list(state.get("rejected", {}).values()),
+    }
+    _write_json_atomic(os.path.join(hr, "bug_filing_summary.json"), summary)
+
+
+def write_scanner_status(scanner_state: dict, hr: str, duration: float = 0) -> None:
+    """Write scanner_status.json to the hosted root for the dashboard."""
+    pending = scanner_state.get("pending", [])
+    processed = scanner_state.get("processed", {})
+
+    done = sum(1 for v in processed.values() if v.get("status") == "done")
+    failed = sum(1 for v in processed.values() if v.get("status") == "failed")
+
+    status = {
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "in_progress": [
+            {
+                "pid": e.get("pid"),
+                "logs_dir": e.get("logs_dir", ""),
+                "started_at": e.get("started_at", ""),
+                "run_id": e.get("run_id", ""),
+            }
+            for e in scanner_state.get("in_progress", [])
+        ],
+        "long_run": scanner_state.get("long_run", []),
+        "pending_count": len(pending),
+        "oldest_pending": pending[0].get("logs_dir", "") if pending else "",
+        "newest_pending": pending[-1].get("logs_dir", "") if pending else "",
+        "processed_total": len(processed),
+        "processed_done": done,
+        "processed_failed": failed,
+        "last_scan_duration_seconds": round(duration, 1),
+    }
+    _write_json_atomic(os.path.join(hr, "scanner_status.json"), status)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="rebuild-report-index",

@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import time
+from datetime import datetime, timezone
 from typing import Optional
 
 from ocs_ci.utility.log_analysis.models import FailureSignature
@@ -135,6 +136,48 @@ class AnalysisCache:
             logger.debug(f"Cached analysis for {signature.cache_key}")
         except IOError as e:
             logger.warning(f"Cache write failed for {signature.cache_key}: {e}")
+
+    def record_hit(
+        self, signature: FailureSignature, run_id: str = "", jenkins_url: str = ""
+    ):
+        """Record a cache hit with the run that triggered it."""
+        path = self._cache_path(signature)
+        if not os.path.isfile(path):
+            return
+        try:
+            with open(path) as f:
+                data = json.load(f)
+
+            hits = data.get("hits", [])
+            if any(h.get("run_id") == run_id for h in hits if run_id):
+                return
+
+            hits.append(
+                {
+                    "run_id": run_id,
+                    "jenkins_url": jenkins_url,
+                    "hit_at": datetime.now(timezone.utc).isoformat(),
+                }
+            )
+            data["hits"] = hits
+            data["hit_count"] = len(hits)
+
+            with open(path, "w") as f:
+                json.dump(data, f, indent=2)
+        except (json.JSONDecodeError, IOError) as e:
+            logger.debug(f"Failed to record cache hit for {signature.cache_key}: {e}")
+
+    def get_hit_count(self, signature: FailureSignature) -> int:
+        """Read the hit count for a cache entry without loading the full analysis."""
+        path = self._cache_path(signature)
+        if not os.path.isfile(path):
+            return 0
+        try:
+            with open(path) as f:
+                data = json.load(f)
+            return data.get("hit_count", 0)
+        except (json.JSONDecodeError, IOError):
+            return 0
 
     def clear(self):
         """Remove all cached entries."""

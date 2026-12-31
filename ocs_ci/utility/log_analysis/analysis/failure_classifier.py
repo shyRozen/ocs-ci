@@ -207,6 +207,12 @@ class FailureClassifier:
                     cached, cache_path = cache_result
                     cached["cache_file"] = self._cache_path_to_url(cache_path)
                     cached["cache_hit"] = True
+                    jenkins_url = (
+                        self.run_metadata.get("jenkins_url", "")
+                        if self.run_metadata
+                        else ""
+                    )
+                    self.cache.record_hit(sig, self.run_id, jenkins_url)
                     # Track origin test name when cache hit is from a different test
                     cached_test_name = cached.pop("_cached_test_name", "")
                     cache_hit_count += len(group_failures)

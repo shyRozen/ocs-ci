@@ -244,12 +244,15 @@ class TestSearchPage:
           appendChild(c) { this.children.push.apply(this.children, c.frag ? c.children : [c]); },
           addEventListener() {} }; }
         var els = {};
-        ["cluster", "run", "text", "rows", "count", "error", "more"]
+        ["cluster", "run", "text", "rows", "count", "error", "more",
+         "f-cluster", "f-run", "f-text", "reports-rows", "reports-count",
+         "reports-error", "header-stats"]
           .forEach(function (i) { els[i] = el(); });
         var document = {
           getElementById: function (i) { return els[i]; },
           createElement: el,
-          createDocumentFragment: function () { var f = el(); f.frag = true; return f; } };
+          createDocumentFragment: function () { var f = el(); f.frag = true; return f; },
+          querySelectorAll: function () { return []; } };
         var observer;
         function IntersectionObserver(cb) { observer = this; this.cb = cb; this.on = false; }
         IntersectionObserver.prototype.observe = function () { this.on = true; };
@@ -264,12 +267,13 @@ class TestSearchPage:
         """
         body = """
         setTimeout(function () {
-          var steps = [els.rows.children.length];
+          var r = els["reports-rows"];
+          var steps = [r.children.length];
           while (observer.on) {
             observer.cb([{isIntersecting: true}]);
-            steps.push(els.rows.children.length);
+            steps.push(r.children.length);
           }
-          console.log(JSON.stringify({steps: steps, text: els.count.textContent}));
+          console.log(JSON.stringify({steps: steps, text: els["reports-count"].textContent}));
         }, 10);
         """
         test = tmp_path / "t.js"

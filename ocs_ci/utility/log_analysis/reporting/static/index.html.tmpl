@@ -3,188 +3,694 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ODF AI log analysis reports</title>
+<title>ODF AI Log Analysis</title>
 <style>
-  body { font-family: system-ui, sans-serif; margin: 24px; color: #1f2328; }
-  h1 { font-size: 20px; margin: 0 0 12px; }
-  .filters { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 8px; }
-  .filters label { display: flex; flex-direction: column; font-size: 12px; color: #57606a; }
-  .filters input { font-size: 14px; padding: 6px 8px; width: 240px; border: 1px solid #d0d7de; border-radius: 6px; }
-  #count { font-size: 12px; color: #57606a; margin-bottom: 8px; }
-  table { border-collapse: collapse; width: 100%; font-size: 13px; }
-  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #eaeef2; white-space: nowrap; }
-  th { background: #f6f8fa; position: sticky; top: 0; }
-  td.num { text-align: right; }
-  a { color: #0969da; text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  #error { color: #cf222e; }
+:root {
+  --bg: #f5f7fa;
+  --card: #ffffff;
+  --border: #e2e8f0;
+  --text: #1a202c;
+  --text-secondary: #64748b;
+  --accent: #3b82f6;
+  --green: #22c55e;
+  --red: #ef4444;
+  --orange: #f59e0b;
+  --purple: #8b5cf6;
+  --cyan: #06b6d4;
+  --gray: #94a3b8;
+  --header-bg: linear-gradient(135deg, #1e293b, #334155);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --border: #334155;
+    --text: #e2e8f0;
+    --text-secondary: #94a3b8;
+    --header-bg: linear-gradient(135deg, #0f172a, #1e293b);
+  }
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
+  background: var(--bg); color: var(--text); line-height: 1.6; padding: 24px;
+}
+.container { max-width: 1400px; margin: 0 auto; }
+
+/* Header */
+.header {
+  background: var(--header-bg); color: white; border-radius: 12px;
+  padding: 24px 32px; margin-bottom: 24px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.header h1 { font-size: 22px; font-weight: 700; }
+.header .subtitle { color: #94a3b8; font-size: 13px; margin-top: 2px; }
+.header-stats { display: flex; gap: 24px; }
+.header-stat { text-align: center; }
+.header-stat .num { font-size: 24px; font-weight: 700; }
+.header-stat .label { font-size: 11px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; }
+
+/* Tabs */
+.tabs {
+  display: flex; gap: 2px; background: var(--border); border-radius: 10px;
+  padding: 3px; margin-bottom: 24px;
+}
+.tab {
+  flex: 1; padding: 10px 16px; text-align: center; font-size: 13px; font-weight: 600;
+  border-radius: 8px; cursor: pointer; background: transparent; border: none;
+  color: var(--text-secondary); transition: all 0.15s;
+}
+.tab:hover { color: var(--text); background: var(--bg); }
+.tab.active { background: var(--card); color: var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+.tab-content { display: none; }
+.tab-content.active { display: block; }
+
+/* Cards */
+.card {
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+  padding: 20px; margin-bottom: 16px;
+}
+.card h2 { font-size: 16px; font-weight: 700; margin-bottom: 12px; }
+
+/* Filters */
+.filters { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+.filters label { display: flex; flex-direction: column; font-size: 11px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.3px; }
+.filters input, .filters select {
+  font-size: 13px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--bg); color: var(--text); min-width: 180px;
+}
+.filters input:focus, .filters select:focus { outline: none; border-color: var(--accent); }
+.count { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
+
+/* Tables */
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+th {
+  background: var(--bg); position: sticky; top: 0; font-weight: 600; font-size: 11px;
+  text-transform: uppercase; letter-spacing: 0.3px; color: var(--text-secondary); cursor: pointer;
+  user-select: none;
+}
+th:hover { color: var(--text); }
+td.num { text-align: right; font-variant-numeric: tabular-nums; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* Badges */
+.badge {
+  display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px;
+  font-weight: 600; white-space: nowrap;
+}
+.badge-product_bug { background: #fef2f2; color: #dc2626; }
+.badge-test_bug { background: #fefce8; color: #ca8a04; }
+.badge-infra_issue { background: #f0f9ff; color: #0284c7; }
+.badge-flaky_test { background: #faf5ff; color: #7c3aed; }
+.badge-known_issue { background: #f0fdf4; color: #16a34a; }
+.badge-unknown { background: #f8fafc; color: #64748b; }
+.badge-filed { background: #f0fdf4; color: #16a34a; }
+.badge-rejected { background: #fef2f2; color: #dc2626; }
+.badge-duplicate { background: #fefce8; color: #ca8a04; }
+.badge-pending { background: #f8fafc; color: #64748b; }
+
+/* Expandable rows */
+.expand-row { cursor: pointer; }
+.expand-row:hover { background: var(--bg); }
+.expand-detail { display: none; }
+.expand-detail.open { display: table-row; }
+.expand-detail td { padding: 12px 24px; background: var(--bg); font-size: 12px; }
+.detail-list { list-style: none; padding: 0; }
+.detail-list li { padding: 4px 0; border-bottom: 1px solid var(--border); display: flex; gap: 16px; }
+.detail-list li:last-child { border-bottom: none; }
+
+/* Stat cards */
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 20px; }
+.stat-card {
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+  padding: 16px; text-align: center;
+}
+.stat-card .num { font-size: 28px; font-weight: 700; }
+.stat-card .label { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
+
+/* Status indicators */
+.status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+.status-dot.active { background: var(--green); animation: pulse 2s infinite; }
+.status-dot.warning { background: var(--orange); }
+.status-dot.idle { background: var(--gray); }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+
+/* SVG chart */
+.chart-container { max-width: 400px; margin: 0 auto 20px; }
+
+.error { color: var(--red); font-size: 13px; }
+#more { height: 1px; }
 </style>
 </head>
 <body>
-<h1>ODF AI log analysis reports</h1>
-<div class="filters">
-  <label>Cluster name<input id="cluster" type="search" autocomplete="off" autofocus></label>
-  <label>Run id<input id="run" type="search" autocomplete="off"></label>
-  <label>Any text (date, version, platform, build, ...)<input id="text" type="search" autocomplete="off"></label>
-</div>
-<div id="count"></div>
-<div id="error"></div>
-<table>
-  <thead>
-    <tr>
-      <th>Run date</th><th>Cluster</th><th>Run id</th><th>Build</th><th>ODF</th><th>OCP</th>
-      <th>Platform</th><th>Failed</th><th>Errors</th><th>Report</th>
-    </tr>
-  </thead>
-  <tbody id="rows"></tbody>
-</table>
-<div id="more"></div>
-<script>
-// Rows are drawn in chunks as the page is scrolled.
-var PAGE_ROWS = 200;
+<div class="container">
 
-// 2026-12-15T08:51:19.17 -> 15/12/2026 08:51:19
-function formatDate(d) {
+<div class="header">
+  <div>
+    <h1>ODF AI Log Analysis</h1>
+    <div class="subtitle">Automated test failure analysis dashboard</div>
+  </div>
+  <div class="header-stats" id="header-stats"></div>
+</div>
+
+<div class="tabs">
+  <button class="tab active" data-tab="reports">Reports</button>
+  <button class="tab" data-tab="cache">Cache Hits</button>
+  <button class="tab" data-tab="stats">Stats</button>
+  <button class="tab" data-tab="bugs">Bugs</button>
+  <button class="tab" data-tab="status">Status</button>
+</div>
+
+<!-- Tab 1: Reports -->
+<div class="tab-content active" id="tab-reports">
+  <div class="card">
+    <div class="filters">
+      <label>Cluster<input id="f-cluster" type="search" autocomplete="off" autofocus></label>
+      <label>Run ID<input id="f-run" type="search" autocomplete="off"></label>
+      <label>Search<input id="f-text" type="search" autocomplete="off" placeholder="date, version, platform..."></label>
+    </div>
+    <div class="count" id="reports-count"></div>
+    <div class="error" id="reports-error"></div>
+    <table>
+      <thead><tr>
+        <th data-sort="run_date">Date</th><th data-sort="cluster">Cluster</th>
+        <th data-sort="run_id">Run ID</th><th data-sort="build">Build</th>
+        <th data-sort="ocs_version">ODF</th><th data-sort="ocp_version">OCP</th>
+        <th data-sort="platform">Platform</th><th data-sort="failed" class="num">Failed</th>
+        <th data-sort="errors" class="num">Errors</th><th>Report</th>
+      </tr></thead>
+      <tbody id="reports-rows"></tbody>
+    </table>
+    <div id="more"></div>
+  </div>
+</div>
+
+<!-- Tab 2: Cache Hits -->
+<div class="tab-content" id="tab-cache">
+  <div class="card">
+    <div class="filters">
+      <label>Category<select id="cf-cat"><option value="">All</option>
+        <option value="product_bug">product_bug</option><option value="test_bug">test_bug</option>
+        <option value="infra_issue">infra_issue</option><option value="flaky_test">flaky_test</option>
+      </select></label>
+      <label>Min hits<input id="cf-min" type="number" min="0" value="1" style="width:80px"></label>
+      <label>Search<input id="cf-text" type="search" autocomplete="off" placeholder="test name..."></label>
+    </div>
+    <div class="count" id="cache-count"></div>
+    <div class="error" id="cache-error"></div>
+    <table>
+      <thead><tr>
+        <th>Test Name</th><th>Category</th><th class="num">Confidence</th>
+        <th class="num" data-sort="hit_count">Hits</th><th>First Seen</th><th>Last Hit</th><th>Jira</th>
+      </tr></thead>
+      <tbody id="cache-rows"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Tab 3: Stats -->
+<div class="tab-content" id="tab-stats">
+  <div class="stat-grid" id="stats-cards"></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+    <div class="card">
+      <h2>Category Distribution</h2>
+      <div class="chart-container" id="cat-chart"></div>
+    </div>
+    <div class="card">
+      <h2>Reports per Week</h2>
+      <div id="week-chart" style="height:200px;position:relative"></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Top Failing Tests (by cache hits)</h2>
+    <table>
+      <thead><tr><th>Test Name</th><th>Category</th><th class="num">Hits</th><th>Jira</th></tr></thead>
+      <tbody id="top-tests"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Tab 4: Bugs -->
+<div class="tab-content" id="tab-bugs">
+  <div class="card">
+    <div class="filters">
+      <label>Status<select id="bf-status"><option value="">All</option>
+        <option value="filed">Filed</option><option value="rejected">Rejected</option>
+      </select></label>
+    </div>
+    <div class="error" id="bugs-error"></div>
+    <table>
+      <thead><tr><th>Status</th><th>Jira Key</th><th>Test Name</th><th class="num">Confidence</th><th>Run ID</th><th>Date</th><th>Reason</th></tr></thead>
+      <tbody id="bugs-rows"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Tab 5: Status -->
+<div class="tab-content" id="tab-status">
+  <div class="stat-grid" id="status-cards"></div>
+  <div class="card">
+    <h2>Active Workers</h2>
+    <div class="error" id="status-error"></div>
+    <table>
+      <thead><tr><th>PID</th><th>Run</th><th>Started</th><th>Elapsed</th><th>Status</th></tr></thead>
+      <tbody id="workers-rows"></tbody>
+    </table>
+  </div>
+</div>
+
+</div><!-- /container -->
+
+<script>
+var PAGE_ROWS = 200;
+var dataCache = {};
+
+function fmt(d) {
   var m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})/.exec(d || "");
-  return m ? m[3] + "/" + m[2] + "/" + m[1] + " " + m[4] : (d || "");
+  return m ? m[3]+"/"+m[2]+"/"+m[1]+" "+m[4] : (d||"");
+}
+var formatDate = fmt;
+
+function fmtShort(d) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || "");
+  return m ? m[3]+"/"+m[2]+"/"+m[1] : (d||"");
 }
 
-// Text each entry is searched in (lower case, built once per entry): the date is
-// searchable as shown (dd/mm/yyyy) and as stored (yyyy-mm-dd).
+function elapsed(start) {
+  if (!start) return "";
+  var ms = Date.now() - new Date(start).getTime();
+  var h = Math.floor(ms/3600000), m = Math.floor((ms%3600000)/60000);
+  return h > 0 ? h+"h "+m+"m" : m+"m";
+}
+
 function haystack(e) {
   return [e.run_date, formatDate(e.run_date), e.cluster, e.run_id, e.build, e.ocs_version, e.ocp_version,
           e.platform].join(" ").toLowerCase();
 }
 
-// Newest run first.
 function sortEntries(entries) {
   return entries.slice().sort(function (a, b) {
     var x = a.run_date || "", y = b.run_date || "";
-    if (x !== y) { return x < y ? 1 : -1; }
+    if (x !== y) return x < y ? 1 : -1;
     return (a.analyzed_at || "") < (b.analyzed_at || "") ? 1 : -1;
   });
 }
 
-// cluster and run: substring of that field. text: every word is found anywhere.
 function filterEntries(entries, cluster, run, text) {
   var c = cluster.trim().toLowerCase();
   var r = run.trim().toLowerCase();
   var words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
   return entries.filter(function (e) {
-    if (c && (e.cluster || "").toLowerCase().indexOf(c) < 0) { return false; }
-    if (r && (e.run_id || "").toLowerCase().indexOf(r) < 0) { return false; }
+    if (c && (e.cluster || "").toLowerCase().indexOf(c) < 0) return false;
+    if (r && (e.run_id || "").toLowerCase().indexOf(r) < 0) return false;
     for (var i = 0; i < words.length; i++) {
-      if (e._h.indexOf(words[i]) < 0) { return false; }
+      if (e._h.indexOf(words[i]) < 0) return false;
     }
     return true;
   });
 }
 
 function reportHref(e) {
-  // Reports are written as <cluster>/<run id>/<file>: only plain relative paths.
   return /^[\w.\-]+\/[\w.\-]+\/[\w.\-]+$/.test(e.report || "") ? e.report : "";
 }
 
-if (typeof document !== "undefined") {
-  var all = [];
-  var rows = document.getElementById("rows");
-  var count = document.getElementById("count");
+var _nullEl = {value:"",textContent:"",addEventListener:function(){},innerHTML:""};
+function $(id) { return (typeof document !== "undefined" && document.getElementById(id)) || _nullEl; }
 
-  var cell = function (tr, text, cls) {
-    var td = document.createElement("td");
-    td.textContent = text === undefined || text === null ? "" : String(text);
-    if (cls) { td.className = cls; }
-    tr.appendChild(td);
-    return td;
-  };
+function cell(tr, text, cls) {
+  var td = document.createElement("td");
+  td.textContent = text == null ? "" : String(text);
+  if (cls) td.className = cls;
+  tr.appendChild(td);
+  return td;
+}
 
-  var found = [];
-  var shown = 0;
-  var more = document.getElementById("more");
-  var observer = null;
+function cellHtml(tr, html, cls) {
+  var td = document.createElement("td");
+  td.innerHTML = html;
+  if (cls) td.className = cls;
+  tr.appendChild(td);
+  return td;
+}
 
-  var showCount = function () {
-    count.textContent = found.length + " of " + all.length + " reports" +
-      (found.length > shown ? " (showing " + shown + ", scroll for more)" : "");
-  };
+function badge(cat) {
+  return '<span class="badge badge-'+(cat||"unknown")+'">'+(cat||"unknown").replace(/_/g," ")+'</span>';
+}
 
-  // Draw the next chunk of the found entries.
-  var addRows = function () {
-    var frag = document.createDocumentFragment();
-    found.slice(shown, shown + PAGE_ROWS).forEach(function (e) {
-      var tr = document.createElement("tr");
-      cell(tr, formatDate(e.run_date));
-      cell(tr, e.cluster);
-      cell(tr, e.run_id);
-      cell(tr, e.build);
-      cell(tr, e.ocs_version);
-      cell(tr, e.ocp_version);
-      cell(tr, e.platform);
-      cell(tr, e.failed, "num");
-      cell(tr, e.errors, "num");
-      var td = cell(tr, "");
-      var href = reportHref(e);
-      if (href) {
-        var a = document.createElement("a");
-        a.href = href;
-        a.target = "_blank";
-        a.rel = "noopener";
-        a.textContent = "report";
-        td.appendChild(a);
-      }
-      frag.appendChild(tr);
-    });
-    rows.appendChild(frag);
-    shown = Math.min(found.length, shown + PAGE_ROWS);
-    showCount();
-    if (observer) {
-      // Look again: the sentinel may still be on screen after a short chunk.
-      observer.unobserve(more);
-      if (shown < found.length) { observer.observe(more); }
-    }
-  };
+function loadJson(url) {
+  if (dataCache[url]) return Promise.resolve(dataCache[url]);
+  return fetch(url, {cache:"no-cache"}).then(function(r) {
+    if (!r.ok) throw new Error("HTTP "+r.status);
+    return r.json();
+  }).then(function(d) { dataCache[url]=d; return d; });
+}
 
-  var render = function () {
-    found = filterEntries(
-      all,
-      document.getElementById("cluster").value,
-      document.getElementById("run").value,
-      document.getElementById("text").value
-    );
-    shown = 0;
-    rows.textContent = "";
-    addRows();
-  };
+// Tab switching
+if (typeof document !== "undefined" && document.querySelectorAll) {
+document.querySelectorAll(".tab").forEach(function(t) {
+  t.addEventListener("click", function() {
+    document.querySelectorAll(".tab").forEach(function(x){x.classList.remove("active")});
+    document.querySelectorAll(".tab-content").forEach(function(x){x.classList.remove("active")});
+    t.classList.add("active");
+    $("tab-"+t.dataset.tab).classList.add("active");
+    initTab(t.dataset.tab);
+  });
+});
 
-  if (typeof IntersectionObserver !== "undefined") {
-    observer = new IntersectionObserver(function (items) {
-      if (items.some(function (i) { return i.isIntersecting; }) && shown < found.length) {
-        addRows();
-      }
-    }, { rootMargin: "600px" });
-  } else {
-    PAGE_ROWS = Infinity;  // no scroll detection: draw everything
-  }
+var tabInited = {};
+function initTab(name) {
+  if (tabInited[name]) return;
+  tabInited[name] = true;
+  if (name === "reports") initReports();
+  else if (name === "cache") initCache();
+  else if (name === "stats") initStats();
+  else if (name === "bugs") initBugs();
+  else if (name === "status") initStatus();
+}
 
-  ["cluster", "run", "text"].forEach(function (id) {
-    document.getElementById(id).addEventListener("input", render);
+// ---- TAB 1: REPORTS ----
+var rAll=[], rFound=[], rShown=0, rObserver=null;
+function initReports() {
+  loadJson("reports_index.json").then(function(data) {
+    rAll = sortEntries(data);
+    rAll.forEach(function(e) { e._h = haystack(e); });
+    renderReports();
+    updateHeaderStats(rAll.length);
+  }).catch(function(err) { $("reports-error").textContent = "Could not load reports: "+err.message; });
+
+  ["f-cluster","f-run","f-text"].forEach(function(id) {
+    $(id).addEventListener("input", renderReports);
   });
 
-  fetch("reports_index.json", { cache: "no-cache" })
-    .then(function (r) {
-      if (!r.ok) { throw new Error("HTTP " + r.status); }
-      return r.json();
-    })
-    .then(function (data) {
-      all = sortEntries(data);
-      all.forEach(function (e) { e._h = haystack(e); });
-      render();
-    })
-    .catch(function (err) {
-      document.getElementById("error").textContent =
-        "Could not load reports_index.json: " + err.message;
-    });
+  if (typeof IntersectionObserver !== "undefined") {
+    rObserver = new IntersectionObserver(function(items) {
+      if (items.some(function(i){return i.isIntersecting}) && rShown<rFound.length) addReportRows();
+    }, {rootMargin:"600px"});
+    rObserver.observe($("more"));
+  } else { PAGE_ROWS = Infinity; }
 }
+
+function renderReports() {
+  rFound = filterEntries(rAll, $("f-cluster").value, $("f-run").value, $("f-text").value);
+  rShown=0;
+  $("reports-rows").textContent="";
+  addReportRows();
+}
+
+function addReportRows() {
+  var frag = document.createDocumentFragment();
+  rFound.slice(rShown, rShown+PAGE_ROWS).forEach(function(e) {
+    var tr = document.createElement("tr");
+    cell(tr, fmt(e.run_date));
+    cell(tr, e.cluster);
+    cell(tr, e.run_id);
+    cell(tr, e.build);
+    cell(tr, e.ocs_version);
+    cell(tr, e.ocp_version);
+    cell(tr, e.platform);
+    cell(tr, e.failed, "num");
+    cell(tr, e.errors, "num");
+    var td = cell(tr,"");
+    var href = reportHref(e);
+    if (href) {
+      var a = document.createElement("a");
+      a.href=href; a.target="_blank"; a.rel="noopener"; a.textContent="report";
+      td.appendChild(a);
+    }
+    frag.appendChild(tr);
+  });
+  $("reports-rows").appendChild(frag);
+  rShown = Math.min(rFound.length, rShown+PAGE_ROWS);
+  $("reports-count").textContent = rFound.length+" of "+rAll.length+" reports" +
+    (rFound.length>rShown ? " (showing "+rShown+", scroll for more)" : "");
+  if (rObserver) {
+    rObserver.unobserve($("more"));
+    if (rShown < rFound.length) rObserver.observe($("more"));
+  }
+}
+
+function updateHeaderStats(total) {
+  $("header-stats").innerHTML =
+    '<div class="header-stat"><div class="num">'+total+'</div><div class="label">Reports</div></div>';
+}
+
+// ---- TAB 2: CACHE HITS ----
+var cAll=[];
+function initCache() {
+  loadJson("cache_hit_summary.json").then(function(data) {
+    cAll = data.entries || [];
+    renderCache();
+  }).catch(function(err) { $("cache-error").textContent = "No cache data: "+err.message; });
+
+  ["cf-cat","cf-min","cf-text"].forEach(function(id) {
+    $(id).addEventListener("input", renderCache);
+    $(id).addEventListener("change", renderCache);
+  });
+}
+
+function renderCache() {
+  var cat = ($("cf-cat")||{}).value||"";
+  var minH = parseInt(($("cf-min")||{}).value)||0;
+  var txt = (($("cf-text")||{}).value||"").toLowerCase();
+
+  var filtered = cAll.filter(function(e) {
+    if (cat && e.category !== cat) return false;
+    if (e.hit_count < minH) return false;
+    if (txt && (e.test_name||"").toLowerCase().indexOf(txt)<0) return false;
+    return true;
+  });
+
+  $("cache-count").textContent = filtered.length+" entries";
+  var tbody = $("cache-rows");
+  tbody.textContent = "";
+
+  filtered.slice(0,200).forEach(function(e, idx) {
+    var tr = document.createElement("tr");
+    tr.className = "expand-row";
+    cell(tr, e.test_name);
+    cellHtml(tr, badge(e.category));
+    cell(tr, (e.confidence*100).toFixed(0)+"%", "num");
+    cell(tr, e.hit_count, "num");
+    cell(tr, fmtShort(e.first_seen));
+    cell(tr, fmtShort(e.last_hit));
+    var jiraHtml = "";
+    if (e.jira_key) {
+      var st = e.bug_filing_status || "filed";
+      jiraHtml = '<a href="https://redhat.atlassian.net/browse/'+e.jira_key+'" target="_blank">'+e.jira_key+'</a> '+badge(st);
+    } else if (e.bug_filing_status) {
+      jiraHtml = badge(e.bug_filing_status);
+    }
+    cellHtml(tr, jiraHtml);
+    tbody.appendChild(tr);
+
+    if (e.hits && e.hits.length) {
+      var dr = document.createElement("tr");
+      dr.className = "expand-detail";
+      var dtd = document.createElement("td");
+      dtd.colSpan = 7;
+      dtd.style.background = "var(--bg)";
+      dtd.style.padding = "12px 24px";
+      var ul = '<ul class="detail-list">';
+      e.hits.forEach(function(h) {
+        var link = h.jenkins_url ? '<a href="'+h.jenkins_url+'" target="_blank">jenkins</a>' : '';
+        ul += '<li><span>'+fmtShort(h.hit_at)+'</span><span>Run: '+h.run_id+'</span><span>'+link+'</span></li>';
+      });
+      ul += '</ul>';
+      dtd.innerHTML = ul;
+      dr.appendChild(dtd);
+      tbody.appendChild(dr);
+
+      tr.addEventListener("click", (function(detail) {
+        return function() { detail.classList.toggle("open"); };
+      })(dr));
+    }
+  });
+}
+
+// ---- TAB 3: STATS ----
+function initStats() {
+  Promise.all([
+    loadJson("reports_index.json"),
+    loadJson("cache_hit_summary.json").catch(function(){return {entries:[]};})
+  ]).then(function(results) {
+    var reports = results[0];
+    var cache = results[1].entries || [];
+    renderStats(reports, cache);
+  });
+}
+
+function renderStats(reports, cache) {
+  var total = reports.length;
+  var totalFailed = reports.reduce(function(s,r){return s+(r.failed||0)},0);
+  var totalErrors = reports.reduce(function(s,r){return s+(r.errors||0)},0);
+  var cacheHits = cache.reduce(function(s,c){return s+c.hit_count},0);
+
+  $("stats-cards").innerHTML =
+    '<div class="stat-card"><div class="num">'+total+'</div><div class="label">Reports</div></div>'+
+    '<div class="stat-card"><div class="num" style="color:var(--red)">'+totalFailed+'</div><div class="label">Total Failures</div></div>'+
+    '<div class="stat-card"><div class="num" style="color:var(--orange)">'+totalErrors+'</div><div class="label">Total Errors</div></div>'+
+    '<div class="stat-card"><div class="num" style="color:var(--accent)">'+cacheHits+'</div><div class="label">Cache Hits</div></div>'+
+    '<div class="stat-card"><div class="num">'+cache.length+'</div><div class="label">Unique Signatures</div></div>';
+
+  // Category distribution from cache entries
+  var cats = {};
+  cache.forEach(function(c) { cats[c.category] = (cats[c.category]||0)+1; });
+  renderDonut($("cat-chart"), cats);
+
+  // Reports per week
+  var weeks = {};
+  reports.forEach(function(r) {
+    var d = new Date(r.run_date || r.analyzed_at || "");
+    if (isNaN(d)) return;
+    var w = new Date(d); w.setDate(w.getDate() - w.getDay());
+    var key = w.toISOString().slice(0,10);
+    weeks[key] = (weeks[key]||0)+1;
+  });
+  renderBarChart($("week-chart"), weeks);
+
+  // Top failing tests
+  var top = cache.filter(function(c){return c.hit_count>0}).slice(0,10);
+  var tbody = $("top-tests");
+  tbody.textContent = "";
+  top.forEach(function(e) {
+    var tr = document.createElement("tr");
+    cell(tr, e.test_name);
+    cellHtml(tr, badge(e.category));
+    cell(tr, e.hit_count, "num");
+    cellHtml(tr, e.jira_key ? '<a href="https://redhat.atlassian.net/browse/'+e.jira_key+'" target="_blank">'+e.jira_key+'</a>' : '');
+    tbody.appendChild(tr);
+  });
+}
+
+function renderDonut(container, data) {
+  var colors = {product_bug:"#dc2626",test_bug:"#ca8a04",infra_issue:"#0284c7",flaky_test:"#7c3aed",known_issue:"#16a34a",unknown:"#94a3b8"};
+  var total = Object.values(data).reduce(function(s,v){return s+v},0);
+  if (!total) { container.innerHTML = '<div style="text-align:center;color:var(--text-secondary)">No data</div>'; return; }
+
+  var svg = '<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">';
+  var cx=100,cy=100,r=80,offset=0;
+  Object.keys(data).forEach(function(cat) {
+    var pct = data[cat]/total;
+    var dash = pct * 2 * Math.PI * r;
+    var gap = (1-pct) * 2 * Math.PI * r;
+    svg += '<circle cx="'+cx+'" cy="'+cy+'" r="'+r+'" fill="none" stroke="'+(colors[cat]||"#999")+'" stroke-width="24" '+
+      'stroke-dasharray="'+dash+' '+gap+'" stroke-dashoffset="-'+offset+'" transform="rotate(-90 '+cx+' '+cy+')"/>';
+    offset += dash;
+  });
+  svg += '<text x="'+cx+'" y="'+cy+'" text-anchor="middle" dy="0.35em" font-size="24" font-weight="700" fill="var(--text)">'+total+'</text>';
+  svg += '</svg>';
+
+  var legend = '<div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:12px">';
+  Object.keys(data).forEach(function(cat) {
+    legend += '<span style="font-size:12px"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:'+(colors[cat]||"#999")+';margin-right:4px"></span>'+cat.replace(/_/g," ")+' ('+data[cat]+')</span>';
+  });
+  legend += '</div>';
+  container.innerHTML = svg + legend;
+}
+
+function renderBarChart(container, data) {
+  var keys = Object.keys(data).sort();
+  if (!keys.length) { container.innerHTML = '<div style="text-align:center;color:var(--text-secondary);padding-top:80px">No data</div>'; return; }
+  var max = Math.max.apply(null, Object.values(data));
+  var html = '<div style="display:flex;align-items:flex-end;height:180px;gap:2px;padding:0 4px">';
+  keys.forEach(function(k) {
+    var h = Math.max(4, (data[k]/max)*160);
+    html += '<div style="flex:1;display:flex;flex-direction:column;align-items:center">';
+    html += '<div style="font-size:10px;color:var(--text-secondary);margin-bottom:2px">'+data[k]+'</div>';
+    html += '<div style="width:100%;height:'+h+'px;background:var(--accent);border-radius:3px 3px 0 0"></div>';
+    html += '<div style="font-size:9px;color:var(--text-secondary);margin-top:4px;transform:rotate(-45deg);white-space:nowrap">'+k.slice(5)+'</div>';
+    html += '</div>';
+  });
+  html += '</div>';
+  container.innerHTML = html;
+}
+
+// ---- TAB 4: BUGS ----
+function initBugs() {
+  loadJson("bug_filing_summary.json").then(function(data) {
+    renderBugs(data);
+    $("bf-status").addEventListener("change", function() { renderBugs(data); });
+  }).catch(function(err) { $("bugs-error").textContent = "No bug data: "+err.message; });
+}
+
+function renderBugs(data) {
+  var status = ($("bf-status")||{}).value||"";
+  var tbody = $("bugs-rows");
+  tbody.textContent = "";
+
+  var rows = [];
+  (data.filed||[]).forEach(function(e) {
+    if (status && status !== "filed") return;
+    rows.push({status:"filed", jira_key:e.jira_key||"", test_name:e.test_name||"", confidence:e.confidence||0, run_id:e.run_id||"", date:e.filed_at||"", reason:""});
+  });
+  (data.rejected||[]).forEach(function(e) {
+    if (status && status !== "rejected") return;
+    rows.push({status:"rejected", jira_key:"", test_name:e.test_name||"", confidence:0, run_id:e.run_id||"", date:e.rejected_at||"", reason:e.reason||""});
+  });
+
+  rows.sort(function(a,b) { return (a.date||"")<(b.date||"") ? 1 : -1; });
+
+  rows.forEach(function(r) {
+    var tr = document.createElement("tr");
+    cellHtml(tr, badge(r.status));
+    if (r.jira_key) {
+      cellHtml(tr, '<a href="https://redhat.atlassian.net/browse/'+r.jira_key+'" target="_blank">'+r.jira_key+'</a>');
+    } else { cell(tr, ""); }
+    cell(tr, r.test_name);
+    cell(tr, r.confidence ? (r.confidence*100).toFixed(0)+"%" : "", "num");
+    cell(tr, r.run_id);
+    cell(tr, fmtShort(r.date));
+    cell(tr, r.reason);
+    tbody.appendChild(tr);
+  });
+}
+
+// ---- TAB 5: STATUS ----
+function initStatus() {
+  loadJson("scanner_status.json").then(function(data) {
+    renderStatus(data);
+  }).catch(function(err) { $("status-error").textContent = "No status data: "+err.message; });
+}
+
+function renderStatus(data) {
+  var workers = data.in_progress || [];
+  var longRun = new Set((data.long_run||[]).map(function(e){return e.pid}));
+  var hasActive = workers.length > 0;
+
+  $("status-cards").innerHTML =
+    '<div class="stat-card"><div class="num"><span class="status-dot '+(hasActive?"active":"idle")+'"></span>'+workers.length+'</div><div class="label">Active Workers</div></div>'+
+    '<div class="stat-card"><div class="num">'+data.pending_count+'</div><div class="label">Pending</div></div>'+
+    '<div class="stat-card"><div class="num" style="color:var(--green)">'+data.processed_done+'</div><div class="label">Done</div></div>'+
+    '<div class="stat-card"><div class="num" style="color:var(--red)">'+data.processed_failed+'</div><div class="label">Failed</div></div>'+
+    '<div class="stat-card"><div class="num">'+data.last_scan_duration_seconds+'s</div><div class="label">Last Scan</div></div>'+
+    '<div class="stat-card"><div class="num">'+fmt(data.updated_at)+'</div><div class="label" style="font-size:10px">Updated</div></div>';
+
+  var tbody = $("workers-rows");
+  tbody.textContent = "";
+  if (!workers.length) {
+    var tr = document.createElement("tr");
+    cellHtml(tr, '<span style="color:var(--text-secondary)">No active workers</span>');
+    cell(tr,""); cell(tr,""); cell(tr,""); cell(tr,"");
+    tbody.appendChild(tr);
+    return;
+  }
+  workers.forEach(function(w) {
+    var tr = document.createElement("tr");
+    cell(tr, w.pid);
+    cell(tr, (w.logs_dir||"").split("/").slice(-3,-1).join("/"));
+    cell(tr, fmt(w.started_at));
+    cell(tr, elapsed(w.started_at));
+    var isLong = longRun.has(w.pid);
+    cellHtml(tr, '<span class="status-dot '+(isLong?"warning":"active")+'"></span>'+(isLong?"long run":"running"));
+    tbody.appendChild(tr);
+  });
+}
+
+// Init first tab
+initTab("reports");
+} // end if (typeof document !== "undefined")
 </script>
 </body>
 </html>

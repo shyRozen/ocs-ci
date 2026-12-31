@@ -31,6 +31,7 @@ Layout of the hosted root:
 <hosted root>/<cluster>/<run_id>/sessions/    session transcripts
 <hosted root>/<cluster>/<run_id>/evidence/<test>/<path in must-gather>
 <hosted root>/<cluster>/<run_id>/cache/<hash>.json   copy of the cache records the report links to
+<hosted root>/<cluster>/<run_id>/bug_sessions/      bug validation session transcripts (when bug filing is enabled)
 ```
 
 Hosted files are world-readable. Must-gather archives are downloaded and extracted into a local cache, then deleted. Only the files that a report quotes as evidence are copied under `evidence/` (each cut at 20 MiB).
@@ -107,7 +108,7 @@ CLOUD_ML_REGION=global
 GOOGLE_APPLICATION_CREDENTIALS=/opt/claude/auth/gcp-auth.json
 PATH=/home/jenkins/.local/bin:/usr/local/bin:/usr/bin:/bin
 
-*/5 * * * * cd /home/jenkins/ocs-ci-analysis/ocs-ci && /home/jenkins/ocs-ci-analysis/venv/bin/python -m ocs_ci.utility.log_analysis.integrations.scanner --ocs-ci-path /home/jenkins/ocs-ci-analysis/ocs-ci --no-git-pull --parallel 4 >> /srv/log_analysis/state/scanner.log 2>&1
+*/5 * * * * cd /home/jenkins/ocs-ci-analysis/ocs-ci && /home/jenkins/ocs-ci-analysis/venv/bin/python -m ocs_ci.utility.log_analysis.integrations.scanner --ocs-ci-path /home/jenkins/ocs-ci-analysis/ocs-ci --no-git-pull --parallel 4 --jira-config ~/jira.cfg >> /srv/log_analysis/state/scanner.log 2>&1
 EOF
 ```
 
@@ -121,6 +122,7 @@ EOF
 | GCP credentials | `/opt/claude/auth/gcp-auth.json` |
 | Scanner log | `<state root>/scanner.log` (from the crontab redirect) |
 | State file | `<state root>/scanner_state.json` |
+| Bug filing state | `<state root>/bug_filing_state.json` |
 | Lock file | `<state root>/scanner.lock` |
 | Cache dirs | `<state root>/cache_dir/{version}_cache_dir/` |
 | History dirs | `<state root>/history_dir/{version}_history_dir/` |
@@ -148,6 +150,9 @@ These must be in the crontab because cron has a minimal environment:
 - `--long-run-hours 3` - flag workers running longer than 3 hours in `long_run` list
 - `--max-budget 2.0` - $2.00 max per analysis run
 - `--max-failures 70` - analyze up to 70 failures per run
+- `--jira-config ~/jira.cfg` - enable automatic DFBUGS filing for product_bug classifications (confidence >= 0.85)
+- `--no-bug-filing` - disable automatic DFBUGS filing (even if `--jira-config` is set)
+- `--bug-filing-dry-run` - run bug validation without creating Jira issues (for testing)
 - Lock file prevents concurrent scanner instances (held only during discovery, not during analysis)
 
 ## Per-XML tracking
@@ -173,6 +178,38 @@ The scanner uses a non-blocking worker model. Each cron cycle (every 5 min):
 5. **Exit** — Save state and release lock. Workers run detached (`start_new_session`).
 
 Lock is held only during steps 1-5 (~30 seconds), not during analysis. This means discovery happens every 5 minutes regardless of how long individual analyses take.
+
+## Automatic DFBUGS filing
+
+When `--jira-config` is set, the scanner automatically files DFBUGS Jira issues for `product_bug` classifications after each worker completes. The flow:
+
+1. Worker finishes → scanner reads the JSON report
+2. Filters: `category == product_bug`, `confidence >= 0.85`, not a cache hit, not already filed
+3. For each candidate, launches an agentic Claude call that:
+   - Searches DFBUGS for duplicates (multiple JQL strategies, reads issue descriptions)
+   - Validates the classification against the must-gather
+   - Improves the bug report (title, description, fields)
+4. Files the DFBUGS issue (or logs rejection/duplicate)
+5. Updates: JSON report, HTML report, cache record, `bug_filing_state.json`
+6. Saves the validation session transcript to `bug_sessions/`
+
+The Jira config file is a simple INI format:
+```ini
+[DEFAULT]
+url = https://redhat.atlassian.net
+username = user@redhat.com
+password = <API token>
+```
+
+State is tracked in `<state root>/bug_filing_state.json`:
+```json
+{
+  "filed": { "<signature_hash>": { "jira_key": "DFBUGS-3456", "test_name": "...", "filed_at": "...", "run_id": "..." } },
+  "rejected": { "<signature_hash>": { "reason": "...", "rejected_at": "...", "run_id": "..." } }
+}
+```
+
+Bug filing is non-blocking — if it fails, the report and analysis are unaffected.
 
 ## State file
 

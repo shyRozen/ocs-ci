@@ -122,6 +122,9 @@ class FailureAnalysis:
     cache_file: str = ""
     cache_test: str = ""
     cache_hit: bool = False
+    filed_jira_key: str = ""
+    bug_filing_status: str = ""
+    bug_validation_session: str = ""
 
     def to_dict(self) -> dict:
         d = {
@@ -149,6 +152,12 @@ class FailureAnalysis:
             d["bug_details"] = self.bug_details
         if self.suggested_fix:
             d["suggested_fix"] = self.suggested_fix
+        if self.filed_jira_key:
+            d["filed_jira_key"] = self.filed_jira_key
+        if self.bug_filing_status:
+            d["bug_filing_status"] = self.bug_filing_status
+        if self.bug_validation_session:
+            d["bug_validation_session"] = self.bug_validation_session
         return d
 
     @staticmethod
@@ -167,6 +176,9 @@ class FailureAnalysis:
             suggested_fix=data.get("suggested_fix", {}),
             cache_file=data.get("cache_file", ""),
             cache_test=data.get("cache_test", ""),
+            filed_jira_key=data.get("filed_jira_key", ""),
+            bug_filing_status=data.get("bug_filing_status", ""),
+            bug_validation_session=data.get("bug_validation_session", ""),
         )
 
 

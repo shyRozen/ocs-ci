@@ -139,6 +139,45 @@ class JiraHelper:
         log.debug(f"JQL search returned {len(results)} results")
         return results
 
+    def create_issue(
+        self,
+        project: str,
+        summary: str,
+        description: str,
+        issue_type: str = "Bug",
+        priority: str = "Major",
+        labels: list = None,
+    ) -> str:
+        """
+        Create a Jira issue and return the issue key.
+
+        Args:
+            project: Jira project key (e.g. 'DFBUGS')
+            summary: Issue summary/title
+            description: Issue description body
+            issue_type: Issue type (default: Bug)
+            priority: Priority name (default: Major)
+            labels: List of label strings
+
+        Returns:
+            str: The created issue key (e.g. 'DFBUGS-3456')
+        """
+        fields = {
+            "project": {"key": project},
+            "summary": summary,
+            "description": description,
+            "issuetype": {"name": issue_type},
+            "priority": {"name": priority},
+        }
+        if labels:
+            fields["labels"] = labels
+
+        log.info(f"Creating {project} issue: {summary[:80]}")
+        result = self.jira.issue_create(fields)
+        issue_key = result.get("key", "")
+        log.info(f"Created issue: {issue_key}")
+        return issue_key
+
     def add_comment(self, issue_key: str, text: str):
         """
         Add a comment to an issue.

@@ -66,7 +66,7 @@ def backfill(hosted_root: str, state_root: str, months: int = 3) -> dict:
             html_rel = os.path.relpath(report_path, hosted_root)
             html_rel = html_rel.replace(".json", ".html")
 
-        for fa in report.get("failure_analyses", []):
+        for idx, fa in enumerate(report.get("failure_analyses", []), 1):
             cache_file_url = fa.get("cache_file", "")
             if not cache_file_url:
                 continue
@@ -79,6 +79,7 @@ def backfill(hosted_root: str, state_root: str, months: int = 3) -> dict:
                     "timestamp": report_ts,
                     "report_url": html_rel,
                     "test_name": test_name,
+                    "failure_index": idx,
                 }
             )
 
@@ -102,6 +103,7 @@ def backfill(hosted_root: str, state_root: str, months: int = 3) -> dict:
                 ref["timestamp"],
                 report_url=ref.get("report_url", ""),
                 test_name=ref.get("test_name", ""),
+                failure_index=ref.get("failure_index", 0),
             )
             if recorded:
                 result["hits_recorded"] += 1
@@ -130,6 +132,7 @@ def _record_hit(
     timestamp: str,
     report_url: str = "",
     test_name: str = "",
+    failure_index: int = 0,
 ) -> bool:
     """Record a hit in a cache file. Returns True if newly recorded."""
     try:
@@ -152,6 +155,8 @@ def _record_hit(
         entry["report_url"] = report_url
     if test_name:
         entry["test_name"] = test_name
+    if failure_index:
+        entry["failure_index"] = failure_index
     hits.append(entry)
     data["hits"] = hits
     data["hit_count"] = len(hits)

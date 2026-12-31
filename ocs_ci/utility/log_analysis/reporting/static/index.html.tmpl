@@ -515,10 +515,8 @@ function renderCache() {
       e.hits.forEach(function(h) {
         var reportLink = '';
         if (h.report_url) {
-          var tn = h.test_name || e.test_name || '';
-          if (tn.indexOf('::') >= 0) tn = tn.split('::').pop();
-          var href = h.report_url + (tn ? '#' + encodeURIComponent(tn) : '');
-          reportLink = '<a href="'+href+'" target="_blank">report</a>';
+          var anchor = h.failure_index ? '#failure-' + h.failure_index : '';
+          reportLink = '<a href="'+h.report_url+anchor+'" target="_blank">report</a>';
         }
         var jenkinsLink = h.jenkins_url ? '<a href="'+h.jenkins_url+'" target="_blank">jenkins</a>' : '';
         ul += '<li><span>'+fmtShort(h.hit_at)+'</span><span>Run: '+h.run_id+'</span><span>'+reportLink+'</span><span>'+jenkinsLink+'</span></li>';

@@ -196,6 +196,9 @@ a:hover { text-decoration: underline; }
         <option value="infra_issue">infra_issue</option><option value="flaky_test">flaky_test</option>
       </select></label>
       <label>Min hits<input id="cf-min" type="number" min="0" value="1" style="width:80px"></label>
+      <label>Min confidence<input id="cf-conf" type="number" min="0" max="100" value="0" step="5" style="width:80px" placeholder="%"></label>
+      <label>From<input id="cf-from" type="date"></label>
+      <label>To<input id="cf-to" type="date"></label>
       <label>Search<input id="cf-text" type="search" autocomplete="off" placeholder="test name..."></label>
     </div>
     <div class="count" id="cache-count"></div>
@@ -439,12 +442,19 @@ function updateHeaderStats(total) {
 // ---- TAB 2: CACHE HITS ----
 var cAll=[], cSortKey="hit_count", cSortAsc=false;
 function initCache() {
+  // Set default date range: 1 month ago to today
+  var today = new Date();
+  var monthAgo = new Date(today);
+  monthAgo.setMonth(monthAgo.getMonth() - 1);
+  $("cf-to").value = today.toISOString().slice(0, 10);
+  $("cf-from").value = monthAgo.toISOString().slice(0, 10);
+
   loadJson("cache_hit_summary.json").then(function(data) {
     cAll = data.entries || [];
     renderCache();
   }).catch(function(err) { $("cache-error").textContent = "No cache data: "+err.message; });
 
-  ["cf-cat","cf-min","cf-text"].forEach(function(id) {
+  ["cf-cat","cf-min","cf-conf","cf-from","cf-to","cf-text"].forEach(function(id) {
     $(id).addEventListener("input", renderCache);
     $(id).addEventListener("change", renderCache);
   });
@@ -464,11 +474,18 @@ function initCache() {
 function renderCache() {
   var cat = ($("cf-cat")||{}).value||"";
   var minH = parseInt(($("cf-min")||{}).value)||0;
+  var minConf = (parseInt(($("cf-conf")||{}).value)||0) / 100;
+  var fromDate = ($("cf-from")||{}).value||"";
+  var toDate = ($("cf-to")||{}).value||"";
+  if (toDate) toDate += "T23:59:59";
   var txt = (($("cf-text")||{}).value||"").toLowerCase();
 
   var filtered = cAll.filter(function(e) {
     if (cat && e.category !== cat) return false;
     if (e.hit_count < minH) return false;
+    if (minConf && (e.confidence||0) < minConf) return false;
+    if (fromDate && (e.first_seen||"") < fromDate) return false;
+    if (toDate && (e.first_seen||"") > toDate) return false;
     if (txt && (e.test_name||"").toLowerCase().indexOf(txt)<0) return false;
     return true;
   });

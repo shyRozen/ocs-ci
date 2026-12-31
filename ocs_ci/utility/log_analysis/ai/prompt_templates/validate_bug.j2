@@ -89,11 +89,18 @@ description to judge whether it describes the same underlying defect — not jus
 3. **Improve the bug report** if filing:
    - Sharpen the bug_subject — make it specific and actionable
    - Add concrete log quotes to the description
-   - Verify steps_to_reproduce make sense
+   - steps_to_reproduce: MUST start each step with its number ("1. ", "2. ", "3. "). Example:
+     ["1. Deploy ODF 4.22 on AWS", "2. Create a CephFS PVC", "3. Delete the VolumeSnapshot", "4. Observe the alert does not fire"]
    - Ensure all DFBUGS fields are filled accurately based on the evidence
    - The description should be in Jira markup format (h2., *bold*, {noformat}, etc.)
 
-4. **Assess whether the original classification needs correction.** Consider:
+4. **For duplicates:** Read the duplicate Jira issue fully and answer:
+   - Is the duplicate resolved/closed? In which version/build?
+   - Does the fix apply to the version in this report? Is a cherry-pick or upgrade needed?
+   - What is the resolution path for this specific failure? (e.g., "Fixed in ODF 4.23.1, upgrade needed" or "Fix merged but not in this build, cherry-pick DFBUGS-XXXX")
+   - If the duplicate is still open, should we add a comment linking this new occurrence?
+
+5. **Assess whether the original classification needs correction.** Consider:
    - Should the category change? (e.g., product_bug → test_bug if the test uses a deprecated API)
    - Is the test doing something no longer supported by the product?
    - Does the test code need changes? If so, describe what file, what function, and what to change.
@@ -106,6 +113,13 @@ description to judge whether it describes the same underlying defect — not jus
     "decision": "file or reject or duplicate",
     "reason": "Clear explanation of your decision",
     "duplicate_key": "DFBUGS-1234 (only if decision is duplicate, null otherwise)",
+    "duplicate_resolution": {
+        "status": "Open / In Progress / Closed / Done",
+        "fixed_in_version": "ODF version where the fix landed, or null",
+        "applies_to_this_version": true or false,
+        "resolution_path": "What needs to happen — e.g., upgrade to 4.23.1, cherry-pick needed, or still open and being tracked",
+        "should_comment": true or false
+    },
     "jira_searches_performed": [
         {"jql": "the query you ran", "results_count": 5, "relevant_matches": ["DFBUGS-1234"]}
     ],

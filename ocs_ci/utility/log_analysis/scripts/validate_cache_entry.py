@@ -141,6 +141,7 @@ def validate(
         "decision": validation.get("decision", ""),
         "reason": validation.get("reason", ""),
         "duplicate_key": validation.get("duplicate_key"),
+        "duplicate_resolution": validation.get("duplicate_resolution", {}),
         "jira_searches": validation.get("jira_searches_performed", []),
         "reclassification": validation.get("reclassification", {}),
         "code_changes": validation.get("code_changes", {}),
@@ -178,11 +179,15 @@ def _update_results_index(result_dir: str, cache_key: str, result: dict):
     reclass = result.get("reclassification", {})
     code = result.get("code_changes", {})
     report_upd = result.get("report_updates", {})
+    dup_res = result.get("duplicate_resolution", {})
     index[cache_key] = {
         "status": result.get("status", ""),
         "decision": result.get("decision", ""),
         "reason": result.get("reason", ""),
         "duplicate_key": result.get("duplicate_key"),
+        "dup_status": dup_res.get("status") if dup_res else None,
+        "dup_fixed_in": dup_res.get("fixed_in_version") if dup_res else None,
+        "dup_resolution_path": dup_res.get("resolution_path") if dup_res else None,
         "session_url": result.get("session_url", ""),
         "completed_at": result.get("completed_at", ""),
         "test_name": result.get("test_name", ""),

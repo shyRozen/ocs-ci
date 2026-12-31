@@ -564,7 +564,12 @@ function pollValidation(cacheKey) {
 function buildValidationDetail(d) {
   var dec = d.decision || "unknown";
   var html = "<strong>" + dec + "</strong>: " + (d.reason || "");
-  if (d.duplicate_key) html += '<br>Duplicate: <a href="https://redhat.atlassian.net/browse/' + d.duplicate_key + '" target="_blank">' + d.duplicate_key + "</a>";
+  if (d.duplicate_key) {
+    html += '<br><strong>Duplicate:</strong> <a href="https://redhat.atlassian.net/browse/' + d.duplicate_key + '" target="_blank">' + d.duplicate_key + "</a>";
+    if (d.dup_status) html += ' ('+d.dup_status+')';
+    if (d.dup_fixed_in) html += ' — fixed in '+d.dup_fixed_in;
+    if (d.dup_resolution_path) html += '<br><strong>Resolution:</strong> '+d.dup_resolution_path;
+  }
   if (d.reclassify) html += '<br><span class="badge badge-' + d.reclassify + '">→ ' + d.reclassify.replace(/_/g," ") + '</span> ' + (d.reclassify_reason || "");
   if (d.code_change) html += '<br><strong>Code change needed:</strong> ' + (d.code_file ? '<code>' + d.code_file + '</code> — ' : '') + d.code_change;
   if (d.report_notes) html += '<br><strong>Notes:</strong> ' + d.report_notes;

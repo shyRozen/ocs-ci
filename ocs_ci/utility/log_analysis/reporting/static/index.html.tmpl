@@ -197,8 +197,8 @@ a:hover { text-decoration: underline; }
       </select></label>
       <label>Min hits<input id="cf-min" type="number" min="0" value="1" style="width:80px"></label>
       <label>Min confidence<input id="cf-conf" type="number" min="0" max="100" value="0" step="5" style="width:80px" placeholder="%"></label>
-      <label>From<input id="cf-from" type="date"></label>
-      <label>To<input id="cf-to" type="date"></label>
+      <label>From<input id="cf-from" type="text" placeholder="dd/mm/yyyy" style="width:100px"></label>
+      <label>To<input id="cf-to" type="text" placeholder="dd/mm/yyyy" style="width:100px"></label>
       <label>Search<input id="cf-text" type="search" autocomplete="off" placeholder="test name..."></label>
     </div>
     <div class="count" id="cache-count"></div>
@@ -556,12 +556,21 @@ function pollValidation(cacheKey) {
 // ---- TAB 2: CACHE HITS ----
 var cAll=[], cSortKey="hit_count", cSortAsc=false;
 function initCache() {
-  // Set default date range: 3 months ago to today
+  // Set default date range: 3 months ago to today (dd/mm/yyyy)
+  function toISO(dmy) {
+    var p = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec((dmy||"").trim());
+    return p ? p[3]+"-"+p[2]+"-"+p[1] : "";
+  }
+  function toDMY(d) {
+    var dd = String(d.getDate()).padStart(2,"0");
+    var mm = String(d.getMonth()+1).padStart(2,"0");
+    return dd+"/"+mm+"/"+d.getFullYear();
+  }
   var today = new Date();
-  var monthAgo = new Date(today);
-  monthAgo.setMonth(monthAgo.getMonth() - 3);
-  $("cf-to").value = today.toISOString().slice(0, 10);
-  $("cf-from").value = monthAgo.toISOString().slice(0, 10);
+  var monthsAgo = new Date(today);
+  monthsAgo.setMonth(monthsAgo.getMonth() - 3);
+  $("cf-to").value = toDMY(today);
+  $("cf-from").value = toDMY(monthsAgo);
 
   Promise.all([
     loadJson("cache_hit_summary.json"),
@@ -594,8 +603,8 @@ function renderCache() {
   var cat = ($("cf-cat")||{}).value||"";
   var minH = parseInt(($("cf-min")||{}).value)||0;
   var minConf = (parseInt(($("cf-conf")||{}).value)||0) / 100;
-  var fromDate = ($("cf-from")||{}).value||"";
-  var toDate = ($("cf-to")||{}).value||"";
+  var fromDate = toISO(($("cf-from")||{}).value||"");
+  var toDate = toISO(($("cf-to")||{}).value||"");
   if (toDate) toDate += "T23:59:59";
   var txt = (($("cf-text")||{}).value||"").toLowerCase();
   writeHash("cache", {

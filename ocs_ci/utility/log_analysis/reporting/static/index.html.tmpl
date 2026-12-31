@@ -215,6 +215,16 @@ a:hover { text-decoration: underline; }
 
 <!-- Tab 3: Stats -->
 <div class="tab-content" id="tab-stats">
+  <div class="card">
+    <div class="filters">
+      <label>Category<select id="sf-cat"><option value="">All</option>
+        <option value="product_bug">product_bug</option><option value="test_bug">test_bug</option>
+        <option value="infra_issue">infra_issue</option><option value="flaky_test">flaky_test</option>
+      </select></label>
+      <label>From<input id="sf-from" type="date"></label>
+      <label>To<input id="sf-to" type="date"></label>
+    </div>
+  </div>
   <div class="stat-grid" id="stats-cards"></div>
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
     <div class="card">
@@ -708,18 +718,49 @@ function renderCache() {
 }
 
 // ---- TAB 3: STATS ----
+var _sReports=[], _sCache=[];
 function initStats() {
+  // Set default date range: 3 months ago to today
+  var today = new Date();
+  var ago = new Date(today);
+  ago.setMonth(ago.getMonth() - 3);
+  $("sf-to").value = today.toISOString().slice(0, 10);
+  $("sf-from").value = ago.toISOString().slice(0, 10);
+
   Promise.all([
     loadJson("reports_index.json"),
     loadJson("cache_hit_summary.json").catch(function(){return {entries:[]};})
   ]).then(function(results) {
-    var reports = results[0];
-    var cache = results[1].entries || [];
-    renderStats(reports, cache);
+    _sReports = results[0];
+    _sCache = results[1].entries || [];
+    renderStats();
+  });
+
+  ["sf-cat","sf-from","sf-to"].forEach(function(id) {
+    $(id).addEventListener("change", renderStats);
   });
 }
 
-function renderStats(reports, cache) {
+function renderStats() {
+  var cat = ($("sf-cat")||{}).value||"";
+  var fromDate = ($("sf-from")||{}).value||"";
+  var toDate = ($("sf-to")||{}).value||"";
+  if (toDate) toDate += "T23:59:59";
+
+  var reports = _sReports.filter(function(r) {
+    var rd = r.run_date || r.analyzed_at || "";
+    if (fromDate && rd < fromDate) return false;
+    if (toDate && rd > toDate) return false;
+    return true;
+  });
+
+  var cache = _sCache.filter(function(c) {
+    if (cat && c.category !== cat) return false;
+    if (fromDate && (c.first_seen||"") < fromDate) return false;
+    if (toDate && (c.first_seen||"") > toDate) return false;
+    return true;
+  });
+
   var total = reports.length;
   var totalFailed = reports.reduce(function(s,r){return s+(r.failed||0)},0);
   var totalErrors = reports.reduce(function(s,r){return s+(r.errors||0)},0);
@@ -748,16 +789,25 @@ function renderStats(reports, cache) {
   });
   renderBarChart($("week-chart"), weeks);
 
-  // Top failing tests
-  var top = cache.filter(function(c){return c.hit_count>0}).slice(0,10);
+  // Top failing tests — clickable, links to cache hits tab filtered by test name
+  var top = cache.filter(function(c){return c.hit_count>0}).sort(function(a,b){return b.hit_count-a.hit_count}).slice(0,10);
   var tbody = $("top-tests");
   tbody.textContent = "";
   top.forEach(function(e) {
     var tr = document.createElement("tr");
-    cell(tr, e.test_name);
+    tr.style.cursor = "pointer";
+    tr.onclick = function() {
+      $("cf-text").value = e.test_name;
+      $("cf-cat").value = e.category || "";
+      switchTab("cache");
+      writeHash("cache", {"cf-text": e.test_name, "cf-cat": e.category||""});
+      renderCache();
+    };
+    var ntd = cell(tr, e.test_name);
+    ntd.style.color = "var(--accent)";
     cellHtml(tr, badge(e.category));
     cell(tr, e.hit_count, "num");
-    cellHtml(tr, e.jira_key ? '<a href="https://redhat.atlassian.net/browse/'+e.jira_key+'" target="_blank">'+e.jira_key+'</a>' : '');
+    cellHtml(tr, e.jira_key ? '<a href="https://redhat.atlassian.net/browse/'+e.jira_key+'" target="_blank" onclick="event.stopPropagation()">'+e.jira_key+'</a>' : '');
     tbody.appendChild(tr);
   });
 }

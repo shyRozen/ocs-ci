@@ -212,6 +212,43 @@ def main(argv=None):
     count = rebuild_cache_summary(args.state_root, args.hosted_root)
     print(f"Cache hit summary: {count} entries with hits")
 
+    # Sync hits to all hosted copies
+    synced = _sync_all_hosted(args.state_root, args.hosted_root)
+    print(f"Synced hits to {synced} hosted cache copies")
+
+
+def _sync_all_hosted(state_root: str, hosted_root: str) -> int:
+    """Copy hit data from authoritative cache files to all hosted copies."""
+    synced = 0
+    cache_base = os.path.join(state_root, "cache_dir")
+    if not os.path.isdir(cache_base):
+        return 0
+    for version_dir in glob.glob(os.path.join(cache_base, "*_cache_dir")):
+        for auth_path in glob.glob(os.path.join(version_dir, "*.json")):
+            cache_key = os.path.splitext(os.path.basename(auth_path))[0]
+            try:
+                with open(auth_path) as f:
+                    data = json.load(f)
+            except (json.JSONDecodeError, OSError):
+                continue
+            hits = data.get("hits", [])
+            if not hits:
+                continue
+            hit_fields = {"hits": hits, "hit_count": data.get("hit_count", 0)}
+            for copy in glob.glob(
+                os.path.join(hosted_root, "*", "*", "cache", cache_key + ".json")
+            ):
+                try:
+                    with open(copy) as f:
+                        hosted = json.load(f)
+                    hosted.update(hit_fields)
+                    with open(copy, "w") as f:
+                        json.dump(hosted, f, indent=2)
+                    synced += 1
+                except (json.JSONDecodeError, OSError):
+                    pass
+    return synced
+
 
 if __name__ == "__main__":
     main()

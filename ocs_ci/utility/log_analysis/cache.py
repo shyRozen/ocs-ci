@@ -5,6 +5,7 @@ Avoids re-analyzing identical failure signatures across runs.
 Uses JSON files in a cache directory with configurable TTL.
 """
 
+import glob
 import json
 import logging
 import os
@@ -172,6 +173,8 @@ class AnalysisCache:
 
             with open(path, "w") as f:
                 json.dump(data, f, indent=2)
+
+            self._sync_hosted_copies(signature.cache_key, data)
         except (json.JSONDecodeError, IOError) as e:
             logger.debug(f"Failed to record cache hit for {signature.cache_key}: {e}")
 
@@ -186,6 +189,28 @@ class AnalysisCache:
             return data.get("hit_count", 0)
         except (json.JSONDecodeError, IOError):
             return 0
+
+    @staticmethod
+    def _sync_hosted_copies(cache_key: str, data: dict):
+        """Update hosted copies of this cache record with current hit data."""
+        from ocs_ci.utility.log_analysis.locations import hosted_root
+
+        hr = hosted_root()
+        if not os.path.isdir(hr):
+            return
+        hit_fields = {
+            "hits": data.get("hits", []),
+            "hit_count": data.get("hit_count", 0),
+        }
+        for copy in glob.glob(os.path.join(hr, "*", "*", "cache", f"{cache_key}.json")):
+            try:
+                with open(copy) as f:
+                    hosted = json.load(f)
+                hosted.update(hit_fields)
+                with open(copy, "w") as f:
+                    json.dump(hosted, f, indent=2)
+            except (json.JSONDecodeError, IOError):
+                pass
 
     def clear(self):
         """Remove all cached entries."""

@@ -565,7 +565,7 @@ function pollValidation(cacheKey) {
         var cellHtml = '<span class="badge badge-'+badgeCls+'">'+dec+'</span>';
         if (d.session_url) cellHtml += ' <a href="'+d.session_url+'" target="_blank" style="font-size:11px">session</a>';
         cellHtml += ' <a href="validation_viewer.html?key='+cacheKey+'" target="_blank" style="font-size:11px">report</a>';
-        cellHtml += ' <button onclick="event.stopPropagation();revalidate(\''+cacheKey+'\')" style="font-size:10px;padding:2px 6px;border:1px solid var(--orange);border-radius:3px;background:transparent;color:var(--orange);cursor:pointer;margin-left:4px">re-validate</button>';
+        cellHtml += ' <button onclick="event.stopPropagation();revalidate(\''+cacheKey+'\',this)" style="font-size:10px;padding:2px 6px;border:1px solid var(--orange);border-radius:3px;background:transparent;color:var(--orange);cursor:pointer;margin-left:4px">re-validate</button>';
         btn.parentNode.innerHTML = cellHtml;
         if (res) {
           res.innerHTML = buildValidationDetail(d);
@@ -686,26 +686,17 @@ function bulkValidateTogether() {
   updateBulkBtn();
 }
 
-function revalidate(cacheKey) {
+function revalidate(cacheKey, btnEl) {
   delete _validationResults[cacheKey];
-  // Find the validate cell and replace with a running button
-  var btn = document.createElement("button");
-  btn.id = "vbtn-" + cacheKey;
-  btn.textContent = "Running...";
-  btn.disabled = true;
-  btn.style.cssText = "font-size:11px;padding:3px 8px;border:1px solid var(--accent);border-radius:4px;background:transparent;color:var(--accent);cursor:default";
-  // Find the cell that has the re-validate button we just clicked
-  var existing = document.querySelector('button[onclick*="revalidate"]');
-  // Find the specific one for this key
-  var all = document.querySelectorAll ? document.querySelectorAll('button') : [];
-  for (var i = 0; i < all.length; i++) {
-    var oc = all[i].getAttribute("onclick") || "";
-    if (oc.indexOf("revalidate") >= 0 && oc.indexOf(cacheKey) >= 0) { existing = all[i]; break; }
-  }
-  if (existing && existing.parentNode) {
-    existing.parentNode.textContent = "";
-    existing.parentNode.appendChild(btn);
-  }
+  // Replace the cell content with a Running button
+  var td = btnEl.parentNode;
+  var newBtn = document.createElement("button");
+  newBtn.id = "vbtn-" + cacheKey;
+  newBtn.textContent = "Running...";
+  newBtn.disabled = true;
+  newBtn.style.cssText = "font-size:11px;padding:3px 8px;border:1px solid var(--accent);border-radius:4px;background:transparent;color:var(--accent);cursor:default";
+  td.innerHTML = "";
+  td.appendChild(newBtn);
   // Clear the detail row
   var res = $("vres-" + cacheKey);
   if (res) { res.innerHTML = ""; res.style.display = "none"; }
@@ -718,9 +709,9 @@ function revalidate(cacheKey) {
     if (d.status === "started" || d.status === "already_running") {
       pollValidation(cacheKey);
     } else {
-      btn.textContent = "Error";
+      newBtn.textContent = "Error";
     }
-  }).catch(function() { btn.textContent = "API offline"; });
+  }).catch(function() { newBtn.textContent = "API offline"; });
 }
 
 // Sparkline: tiny bar chart of hits over time (last 12 weeks)
@@ -888,7 +879,7 @@ function renderCache() {
       vtd.innerHTML = '<span class="badge badge-'+(dec==="file"?"filed":dec==="reject"?"rejected":dec==="duplicate"?"duplicate":"pending")+'">'+dec+'</span>';
       if (vr.session_url) vtd.innerHTML += ' <a href="'+vr.session_url+'" target="_blank" style="font-size:11px">session</a>';
       vtd.innerHTML += ' <a href="validation_viewer.html?key='+e.cache_key+'" target="_blank" style="font-size:11px">report</a>';
-      vtd.innerHTML += ' <button onclick="event.stopPropagation();revalidate(\''+e.cache_key+'\')" style="font-size:10px;padding:2px 6px;border:1px solid var(--orange);border-radius:3px;background:transparent;color:var(--orange);cursor:pointer;margin-left:4px">re-validate</button>';
+      vtd.innerHTML += ' <button onclick="event.stopPropagation();revalidate(\''+e.cache_key+'\',this)" style="font-size:10px;padding:2px 6px;border:1px solid var(--orange);border-radius:3px;background:transparent;color:var(--orange);cursor:pointer;margin-left:4px">re-validate</button>';
     } else {
       var vbtn = document.createElement("button");
       vbtn.id = "vbtn-" + e.cache_key;

@@ -301,13 +301,53 @@ def rebuild_cache_summary(sr: str, hr: str) -> int:
                 }
             )
 
-    entries.sort(key=lambda e: e["hit_count"], reverse=True)
+    # Merge entries with same (test_name, odf_version, category)
+    from collections import defaultdict
+
+    groups = defaultdict(list)
+    for e in entries:
+        groups[(e["test_name"], e["odf_version"], e["category"])].append(e)
+
+    merged = []
+    for key, group in groups.items():
+        if len(group) == 1:
+            merged.append(group[0])
+            continue
+        # Pick highest confidence as canonical
+        group.sort(key=lambda e: e.get("confidence", 0), reverse=True)
+        canonical = dict(group[0])
+        # Combine hits, dedup by run_id
+        all_hits = []
+        seen = set()
+        for e in group:
+            for h in e.get("hits", []):
+                rid = h.get("run_id", "")
+                if rid not in seen:
+                    all_hits.append(h)
+                    seen.add(rid)
+        all_hits.sort(key=lambda h: h.get("hit_at", ""))
+        canonical["hits"] = all_hits
+        canonical["hit_count"] = len(all_hits)
+        canonical["cache_keys"] = [e["cache_key"] for e in group]
+        if not canonical.get("first_seen") and all_hits:
+            canonical["first_seen"] = all_hits[0].get("hit_at", "")
+        if all_hits:
+            canonical["last_hit"] = all_hits[-1].get("hit_at", "")
+        # Keep jira_key if any entry has one
+        for e in group:
+            if e.get("jira_key"):
+                canonical["jira_key"] = e["jira_key"]
+                canonical["bug_filing_status"] = e.get("bug_filing_status", "")
+                break
+        merged.append(canonical)
+
+    merged.sort(key=lambda e: e["hit_count"], reverse=True)
     summary = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "entries": entries,
+        "entries": merged,
     }
     _write_json_atomic(os.path.join(hr, "cache_hit_summary.json"), summary)
-    return sum(1 for e in entries if e["hit_count"] > 0)
+    return sum(1 for e in merged if e["hit_count"] > 0)
 
 
 def rebuild_bug_summary(sr: str, hr: str) -> None:

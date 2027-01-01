@@ -86,7 +86,11 @@ class FailureSignature:
         # Normalize traceback by removing line numbers and memory addresses
         normalized_tb = re.sub(r"0x[0-9a-fA-F]+", "0xADDR", traceback)
         normalized_tb = re.sub(r"line \d+", "line N", normalized_tb)
+        # Normalize file.py:NNN references (e.g., utils.py:2391 → utils.py:N)
+        normalized_tb = re.sub(r"\.py:\d+", ".py:N", normalized_tb)
 
+        # Normalize line numbers in the message too
+        exception_message = re.sub(r"\.py:\d+", ".py:N", exception_message)
         msg_hash = hashlib.sha256(exception_message.encode()).hexdigest()[:12]
         tb_hash = hashlib.sha256(normalized_tb.encode()).hexdigest()[:12]
 

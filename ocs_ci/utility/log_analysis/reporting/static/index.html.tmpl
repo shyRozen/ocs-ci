@@ -178,7 +178,8 @@ a:hover { text-decoration: underline; }
         <th data-sort="run_date">Date</th><th data-sort="cluster">Cluster</th>
         <th data-sort="run_id">Run ID</th><th data-sort="build">Build</th>
         <th data-sort="ocs_version">ODF</th><th data-sort="ocp_version">OCP</th>
-        <th data-sort="platform">Platform</th><th data-sort="failed" class="num">Failed</th>
+        <th data-sort="platform">Platform</th><th data-sort="total" class="num">Total</th>
+        <th data-sort="pass_rate" class="num">Pass Rate</th><th data-sort="failed" class="num">Failed</th>
         <th data-sort="errors" class="num">Errors</th><th>Report</th>
       </tr></thead>
       <tbody id="reports-rows"></tbody>
@@ -189,6 +190,7 @@ a:hover { text-decoration: underline; }
 
 <!-- Tab 2: Cache Hits -->
 <div class="tab-content" id="tab-cache">
+  <div class="stat-grid" id="cache-summary-cards"></div>
   <div class="card">
     <div class="filters">
       <label>Category<select id="cf-cat"><option value="">All</option>
@@ -200,11 +202,19 @@ a:hover { text-decoration: underline; }
       <label>From<input id="cf-from" type="date"></label>
       <label>To<input id="cf-to" type="date"></label>
       <label>Search<input id="cf-text" type="search" autocomplete="off" placeholder="test name..."></label>
+      <label style="justify-content:flex-end"><label style="flex-direction:row;gap:6px;align-items:center;font-size:12px;cursor:pointer"><input type="checkbox" id="cf-xver"> Group across versions</label></label>
     </div>
-    <div class="count" id="cache-count"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div class="count" id="cache-count"></div>
+      <div style="display:flex;gap:8px">
+        <button onclick="exportCacheCSV()" style="font-size:11px;padding:4px 10px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);cursor:pointer">Export CSV</button>
+        <button onclick="bulkValidate()" id="bulk-validate-btn" style="font-size:11px;padding:4px 10px;border:1px solid var(--accent);border-radius:4px;background:transparent;color:var(--accent);cursor:pointer;display:none">Validate Selected</button>
+      </div>
+    </div>
     <div class="error" id="cache-error"></div>
     <table>
       <thead><tr>
+        <th style="width:30px"><input type="checkbox" id="cf-select-all" onclick="toggleSelectAll(this)"></th>
         <th data-csort="test_name">Test Name</th><th data-csort="category">Category</th><th data-csort="odf_version">ODF</th><th class="num" data-csort="confidence">Confidence</th>
         <th class="num" data-csort="hit_count">Hits</th><th data-csort="first_seen">First Seen</th><th data-csort="last_hit">Last Hit</th><th>Jira</th><th>Validate</th>
       </tr></thead>
@@ -476,6 +486,11 @@ function addReportRows() {
     cell(tr, e.ocs_version);
     cell(tr, e.ocp_version);
     cell(tr, e.platform);
+    var total = (e.passed||0)+(e.failed||0)+(e.errors||0)+(e.skipped||0);
+    cell(tr, total || "", "num");
+    var pr = total > 0 ? ((e.passed||0)/total*100).toFixed(0)+"%" : "";
+    var prTd = cell(tr, pr, "num");
+    if (total > 0) { var pv=(e.passed||0)/total*100; prTd.style.color = pv>=90?"var(--green)":pv>=70?"var(--orange)":"var(--red)"; }
     cell(tr, e.failed, "num");
     cell(tr, e.errors, "num");
     var td = cell(tr,"");
@@ -498,8 +513,10 @@ function addReportRows() {
 }
 
 function updateHeaderStats(total) {
+  var totalFailed = rAll.reduce(function(s,r){return s+(r.failed||0)},0);
   $("header-stats").innerHTML =
-    '<div class="header-stat"><div class="num">'+total+'</div><div class="label">Reports</div></div>';
+    '<div class="header-stat"><div class="num">'+total+'</div><div class="label">Reports</div></div>'+
+    '<div class="header-stat"><div class="num" style="color:#ef4444">'+totalFailed+'</div><div class="label">Failures</div></div>';
 }
 
 // Validation API (runs on scanner host, port 8444)
@@ -577,8 +594,84 @@ function buildValidationDetail(d) {
   return html;
 }
 
+// CSV export
+function exportCacheCSV() {
+  var rows = [["Test Name","Category","ODF","Confidence","Hits","First Seen","Last Hit","Jira"]];
+  cFiltered.forEach(function(e) {
+    rows.push([e.test_name, e.category, e.odf_version||"", (e.confidence*100).toFixed(0)+"%",
+      e.hit_count, e.first_seen||"", e.last_hit||"", e.jira_key||""]);
+  });
+  var csv = rows.map(function(r){return r.map(function(c){return '"'+String(c).replace(/"/g,'""')+'"'}).join(",")}).join("\n");
+  var blob = new Blob([csv], {type:"text/csv"});
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "cache_hits_"+new Date().toISOString().slice(0,10)+".csv";
+  a.click(); URL.revokeObjectURL(a.href);
+}
+
+// Bulk validate
+var _selectedKeys = new Set();
+function toggleSelectAll(cb) {
+  var boxes = document.querySelectorAll(".cf-select");
+  boxes.forEach(function(b) { b.checked = cb.checked; if(cb.checked) _selectedKeys.add(b.dataset.key); else _selectedKeys.delete(b.dataset.key); });
+  updateBulkBtn();
+}
+function toggleSelect(cb) {
+  if (cb.checked) _selectedKeys.add(cb.dataset.key); else _selectedKeys.delete(cb.dataset.key);
+  updateBulkBtn();
+}
+function updateBulkBtn() {
+  var btn = $("bulk-validate-btn");
+  btn.style.display = _selectedKeys.size > 0 ? "inline-block" : "none";
+  btn.textContent = "Validate Selected (" + _selectedKeys.size + ")";
+}
+function bulkValidate() {
+  _selectedKeys.forEach(function(key) { triggerValidation(key, ""); });
+  _selectedKeys.clear();
+  updateBulkBtn();
+}
+
+// Sparkline: tiny bar chart of hits over time (last 12 weeks)
+function sparkline(hits) {
+  if (!hits || !hits.length) return "";
+  var now = Date.now();
+  var weeks = new Array(12).fill(0);
+  hits.forEach(function(h) {
+    var d = new Date(h.hit_at || "").getTime();
+    var ago = Math.floor((now - d) / (7*86400000));
+    if (ago >= 0 && ago < 12) weeks[11 - ago]++;
+  });
+  var max = Math.max.apply(null, weeks) || 1;
+  var bars = weeks.map(function(v) {
+    var h = Math.max(1, Math.round(v/max*14));
+    return '<rect x="0" y="'+(14-h)+'" width="3" height="'+h+'" fill="'+(v>0?"var(--accent)":"var(--border)")+'"/>';
+  });
+  return '<svg width="48" height="14" style="vertical-align:middle">' +
+    bars.map(function(b,i){return '<g transform="translate('+i*4+',0)">'+b+'</g>'}).join("") + '</svg>';
+}
+
+// Cross-version grouping
+function groupCrossVersion(entries) {
+  var groups = {};
+  entries.forEach(function(e) {
+    var key = e.test_name + "|" + e.category;
+    if (!groups[key]) groups[key] = {test_name:e.test_name, category:e.category, odf_version:"(all)", confidence:0, hit_count:0, hits:[], first_seen:"9999", last_hit:"", jira_key:"", bug_filing_status:"", cache_key:e.cache_key};
+    var g = groups[key];
+    g.hit_count += e.hit_count;
+    g.confidence = Math.max(g.confidence, e.confidence);
+    if (e.first_seen && e.first_seen < g.first_seen) g.first_seen = e.first_seen;
+    if (e.last_hit && e.last_hit > g.last_hit) g.last_hit = e.last_hit;
+    g.hits = g.hits.concat(e.hits || []);
+    if (e.jira_key) { g.jira_key = e.jira_key; g.bug_filing_status = e.bug_filing_status; }
+    if (e.odf_version && g.odf_version !== "(all)") g.odf_version = "(all)";
+  });
+  var result = Object.values(groups);
+  result.forEach(function(g) { if(g.first_seen==="9999") g.first_seen=""; });
+  return result;
+}
+
 // ---- TAB 2: CACHE HITS ----
-var cAll=[], cSortKey="hit_count", cSortAsc=false;
+var cAll=[], cSortKey="hit_count", cSortAsc=false, cFiltered=[];
 function initCache() {
   // Set default date range: 3 months ago to today
   var today = new Date();
@@ -601,6 +694,7 @@ function initCache() {
     $(id).addEventListener("input", renderCache);
     $(id).addEventListener("change", renderCache);
   });
+  $("cf-xver").addEventListener("change", renderCache);
 
   document.querySelectorAll("th[data-csort]").forEach(function(th) {
     th.addEventListener("click", function() {
@@ -638,6 +732,8 @@ function renderCache() {
     return true;
   });
 
+  if ($("cf-xver").checked) filtered = groupCrossVersion(filtered);
+
   filtered.sort(function(a, b) {
     var av = a[cSortKey], bv = b[cSortKey];
     if (av == null) av = "";
@@ -645,7 +741,17 @@ function renderCache() {
     var cmp = typeof av === "number" ? av - bv : String(av).localeCompare(String(bv));
     return cSortAsc ? cmp : -cmp;
   });
+  cFiltered = filtered;
 
+  // Summary cards
+  var readyToFile = filtered.filter(function(e){return e.category==="product_bug" && e.hit_count>=2 && !e.jira_key}).length;
+  var totalHits = filtered.reduce(function(s,e){return s+e.hit_count},0);
+  $("cache-summary-cards").innerHTML =
+    '<div class="stat-card"><div class="num">'+filtered.length+'</div><div class="label">Filtered</div></div>'+
+    '<div class="stat-card"><div class="num" style="color:var(--accent)">'+totalHits+'</div><div class="label">Total Hits</div></div>'+
+    '<div class="stat-card"><div class="num" style="color:var(--red)">'+readyToFile+'</div><div class="label">Ready to File</div></div>';
+
+  _selectedKeys.clear(); updateBulkBtn();
   $("cache-count").textContent = filtered.length+" entries";
   var tbody = $("cache-rows");
   tbody.textContent = "";
@@ -653,11 +759,17 @@ function renderCache() {
   filtered.slice(0,200).forEach(function(e, idx) {
     var tr = document.createElement("tr");
     tr.className = "expand-row";
+    // Checkbox
+    var cbtd = document.createElement("td");
+    var cb = document.createElement("input");
+    cb.type = "checkbox"; cb.className = "cf-select"; cb.dataset.key = e.cache_key;
+    cb.onclick = function(ev) { ev.stopPropagation(); toggleSelect(this); };
+    cbtd.appendChild(cb); tr.appendChild(cbtd);
     cell(tr, e.test_name);
     cellHtml(tr, badge(e.category));
     cell(tr, e.odf_version || "");
     cell(tr, (e.confidence*100).toFixed(0)+"%", "num");
-    cell(tr, e.hit_count, "num");
+    cellHtml(tr, e.hit_count + ' ' + sparkline(e.hits), "num");
     cell(tr, fmtShort(e.first_seen));
     cell(tr, fmtShort(e.last_hit));
     var jiraHtml = "";
@@ -690,7 +802,7 @@ function renderCache() {
     var vresRow = document.createElement("tr");
     vresRow.className = "expand-detail";
     var vresTd = document.createElement("td");
-    vresTd.colSpan = 9;
+    vresTd.colSpan = 10;
     vresTd.id = "vres-" + e.cache_key;
     vresTd.style.cssText = "display:none;padding:8px 24px;font-size:12px;background:var(--bg)";
     if (vr && vr.status === "complete") {
@@ -704,7 +816,7 @@ function renderCache() {
       var dr = document.createElement("tr");
       dr.className = "expand-detail";
       var dtd = document.createElement("td");
-      dtd.colSpan = 9;
+      dtd.colSpan = 10;
       dtd.style.background = "var(--bg)";
       dtd.style.padding = "12px 24px";
       var ul = '<ul class="detail-list">';
@@ -908,10 +1020,18 @@ function renderBugs(data) {
 }
 
 // ---- TAB 5: STATUS ----
+var _statusInterval = null;
 function initStatus() {
-  loadJson("scanner_status.json").then(function(data) {
-    renderStatus(data);
-  }).catch(function(err) { $("status-error").textContent = "No status data: "+err.message; });
+  function refresh() {
+    delete dataCache["scanner_status.json"];
+    loadJson("scanner_status.json").then(function(data) {
+      renderStatus(data);
+    }).catch(function(err) { $("status-error").textContent = "No status data: "+err.message; });
+  }
+  refresh();
+  if (!_statusInterval) _statusInterval = setInterval(function() {
+    if (_currentTab === "status") refresh();
+  }, 30000);
 }
 
 function renderStatus(data) {

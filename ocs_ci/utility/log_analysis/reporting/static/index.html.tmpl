@@ -613,26 +613,44 @@ function exportCacheCSV() {
 }
 
 // Bulk validate
-var _selectedKeys = new Set();
+var _selectedEntries = []; // list of {cache_key, _cache_keys[], test_name}
+function _getSelectedCacheKeys() {
+  var all = [];
+  _selectedEntries.forEach(function(e) {
+    var keys = e._cache_keys && e._cache_keys.length ? e._cache_keys : [e.cache_key];
+    keys.forEach(function(k) { if (all.indexOf(k) < 0) all.push(k); });
+  });
+  return all;
+}
 function toggleSelectAll(cb) {
   var boxes = document.querySelectorAll(".cf-select");
-  boxes.forEach(function(b) { b.checked = cb.checked; if(cb.checked) _selectedKeys.add(b.dataset.key); else _selectedKeys.delete(b.dataset.key); });
+  _selectedEntries = [];
+  boxes.forEach(function(b) {
+    b.checked = cb.checked;
+    if (cb.checked) {
+      var idx = parseInt(b.dataset.idx);
+      if (cFiltered[idx]) _selectedEntries.push(cFiltered[idx]);
+    }
+  });
   updateBulkBtn();
 }
 function toggleSelect(cb) {
-  if (cb.checked) _selectedKeys.add(cb.dataset.key); else _selectedKeys.delete(cb.dataset.key);
+  var idx = parseInt(cb.dataset.idx);
+  var entry = cFiltered[idx];
+  if (cb.checked && entry) { _selectedEntries.push(entry); }
+  else { _selectedEntries = _selectedEntries.filter(function(e) { return e.cache_key !== (entry||{}).cache_key; }); }
   updateBulkBtn();
 }
 function updateBulkBtn() {
   var btn = $("bulk-validate-btn");
   var together = $("bulk-together-btn");
-  var n = _selectedKeys.size;
+  var allKeys = _getSelectedCacheKeys();
+  var n = allKeys.length;
   btn.style.display = n > 0 ? "inline-block" : "none";
   btn.textContent = "Validate Selected (" + n + ")";
-  // Show "Validate Together" if all selected share the same test name
   if (n >= 2) {
     var names = new Set();
-    cFiltered.forEach(function(e) { if (_selectedKeys.has(e.cache_key)) names.add(e.test_name); });
+    _selectedEntries.forEach(function(e) { names.add(e.test_name); });
     together.style.display = names.size === 1 ? "inline-block" : "none";
     together.textContent = "Validate Together (" + n + ")";
   } else {
@@ -640,12 +658,12 @@ function updateBulkBtn() {
   }
 }
 function bulkValidate() {
-  _selectedKeys.forEach(function(key) { triggerValidation(key, ""); });
-  _selectedKeys.clear();
+  _getSelectedCacheKeys().forEach(function(key) { triggerValidation(key, ""); });
+  _selectedEntries = [];
   updateBulkBtn();
 }
 function bulkValidateTogether() {
-  var keys = Array.from(_selectedKeys);
+  var keys = _getSelectedCacheKeys();
   if (keys.length < 2) return;
   // Set all buttons to running
   keys.forEach(function(k) {
@@ -663,7 +681,7 @@ function bulkValidateTogether() {
   }).catch(function() {
     keys.forEach(function(k) { var b=$("vbtn-"+k); if(b){b.textContent="API offline";b.disabled=false;} });
   });
-  _selectedKeys.clear();
+  _selectedEntries = [];
   updateBulkBtn();
 }
 
@@ -691,8 +709,10 @@ function groupCrossVersion(entries) {
   var groups = {};
   entries.forEach(function(e) {
     var key = e.test_name + "|" + e.category;
-    if (!groups[key]) groups[key] = {test_name:e.test_name, category:e.category, odf_version:"", _versions:[], confidence:0, hit_count:0, hits:[], first_seen:"9999", last_hit:"", jira_key:"", bug_filing_status:"", cache_key:e.cache_key};
+    if (!groups[key]) groups[key] = {test_name:e.test_name, category:e.category, odf_version:"", _versions:[], _cache_keys:[], confidence:0, hit_count:0, hits:[], first_seen:"9999", last_hit:"", jira_key:"", bug_filing_status:"", cache_key:e.cache_key};
     var g = groups[key];
+    if (e.cache_key && g._cache_keys.indexOf(e.cache_key) < 0) g._cache_keys.push(e.cache_key);
+    if (e.cache_keys) e.cache_keys.forEach(function(ck) { if (g._cache_keys.indexOf(ck) < 0) g._cache_keys.push(ck); });
     g.hit_count += e.hit_count;
     g.confidence = Math.max(g.confidence, e.confidence);
     if (e.first_seen && e.first_seen < g.first_seen) g.first_seen = e.first_seen;
@@ -793,7 +813,7 @@ function renderCache() {
     '<div class="stat-card"><div class="num" style="color:var(--accent)">'+totalHits+'</div><div class="label">Total Hits</div></div>'+
     '<div class="stat-card"><div class="num" style="color:var(--red)">'+readyToFile+'</div><div class="label">Ready to File</div></div>';
 
-  _selectedKeys.clear(); updateBulkBtn();
+  _selectedEntries = []; updateBulkBtn();
   $("cache-count").textContent = filtered.length+" entries";
   var tbody = $("cache-rows");
   tbody.textContent = "";
@@ -804,7 +824,7 @@ function renderCache() {
     // Checkbox
     var cbtd = document.createElement("td");
     var cb = document.createElement("input");
-    cb.type = "checkbox"; cb.className = "cf-select"; cb.dataset.key = e.cache_key;
+    cb.type = "checkbox"; cb.className = "cf-select"; cb.dataset.idx = idx;
     cb.onclick = function(ev) { ev.stopPropagation(); toggleSelect(this); };
     cbtd.appendChild(cb); tr.appendChild(cbtd);
     cell(tr, e.test_name);

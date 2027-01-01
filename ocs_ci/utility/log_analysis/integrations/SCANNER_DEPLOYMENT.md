@@ -32,6 +32,11 @@ Layout of the hosted root:
 <hosted root>/<cluster>/<run_id>/evidence/<test>/<path in must-gather>
 <hosted root>/<cluster>/<run_id>/cache/<hash>.json   copy of the cache records the report links to
 <hosted root>/<cluster>/<run_id>/bug_sessions/      bug validation session transcripts (when bug filing is enabled)
+<hosted root>/cache_hit_summary.json              dashboard data: all cache entries with hit counts (regenerated each scan cycle)
+<hosted root>/bug_filing_summary.json             dashboard data: filed and rejected DFBUGS (regenerated each scan cycle)
+<hosted root>/scanner_status.json                 dashboard data: live scanner status (regenerated each scan cycle)
+<hosted root>/validations/                        on-demand validation results and session transcripts (from dashboard Validate buttons)
+<hosted root>/validations/results_index.json      manifest of completed validations
 ```
 
 Hosted files are world-readable. Must-gather archives are downloaded and extracted into a local cache, then deleted. Only the files that a report quotes as evidence are copied under `evidence/` (each cut at 20 MiB).
@@ -151,6 +156,7 @@ These must be in the crontab because cron has a minimal environment:
 - `--max-budget 2.0` - $2.00 max per analysis run
 - `--max-failures 70` - analyze up to 70 failures per run
 - `--jira-config ~/jira.cfg` - enable automatic DFBUGS filing for product_bug classifications (confidence >= 0.85)
+- `--bug-filing-min-hits 2` - min times a failure must be seen before filing a bug (default: 2; set to 0 for immediate filing)
 - `--no-bug-filing` - disable automatic DFBUGS filing (even if `--jira-config` is set)
 - `--bug-filing-dry-run` - run bug validation without creating Jira issues (for testing)
 - Lock file prevents concurrent scanner instances (held only during discovery, not during analysis)
@@ -184,12 +190,15 @@ Lock is held only during steps 1-5 (~30 seconds), not during analysis. This mean
 When `--jira-config` is set, the scanner automatically files DFBUGS Jira issues for `product_bug` classifications after each worker completes. The flow:
 
 1. Worker finishes → scanner reads the JSON report
-2. Filters: `category == product_bug`, `confidence >= 0.85`, not a cache hit, not already filed
+2. Filters: `category == product_bug`, `confidence >= 0.85`, hit count meets threshold (`--bug-filing-min-hits`, default 2), not already filed
 3. For each candidate, launches an agentic Claude call that:
-   - Searches DFBUGS for duplicates (multiple JQL strategies, reads issue descriptions)
+   - Searches DFBUGS for duplicates (multiple JQL strategies, reads full issue descriptions)
    - Validates the classification against the must-gather
-   - Improves the bug report (title, description, fields)
-4. Files the DFBUGS issue (or logs rejection/duplicate)
+   - Improves the bug report (title, description, numbered steps to reproduce)
+   - Assesses reclassification (should category change? is the test using a deprecated API?)
+   - Suggests code changes needed in ocs-ci (file, function, description)
+   - For duplicates: reports status, fix version, whether fix applies, resolution path
+4. Files the DFBUGS issue (or logs rejection/duplicate with full context)
 5. Updates: JSON report, HTML report, cache record, `bug_filing_state.json`
 6. Saves the validation session transcript to `bug_sessions/`
 
@@ -210,6 +219,70 @@ State is tracked in `<state root>/bug_filing_state.json`:
 ```
 
 Bug filing is non-blocking — if it fails, the report and analysis are unaffected.
+
+## Cache hit tracking
+
+Every cache hit is recorded in the authoritative cache file with run_id, Jenkins URL, report URL, and timestamp. Hits are also synced to all hosted copies of the cache file so they're visible from report links.
+
+Cache file schema (hit-tracking fields):
+```json
+{
+  "hit_count": 5,
+  "hits": [
+    { "run_id": "1797900791582", "jenkins_url": "https://...", "report_url": "cluster/run/report.html", "test_name": "...", "failure_index": 3, "hit_at": "2026-12-28T..." }
+  ]
+}
+```
+
+Failure signature normalization handles `file.py:NNN` line number variations (normalized to `.py:N`) so minor code shifts between builds don't create duplicate cache entries.
+
+### Backfilling historical hits
+
+```bash
+PYTHONPATH=. python -m ocs_ci.utility.log_analysis.scripts.backfill_cache_hits \
+    --hosted-root /srv/log_analysis/hosted \
+    --state-root /srv/log_analysis/state \
+    --months 120
+```
+
+This scans all JSON reports, detects cache hits by cross-report reference counting (same cache file in multiple reports), groups by ODF version, and records hits in the authoritative cache files. Also generates `cache_hit_summary.json` and syncs hits to all hosted cache copies.
+
+## Dashboard
+
+The hosted `index.html` is a 5-tab interactive dashboard. It loads all data from JSON files via `fetch()` — no server-side rendering. Tabs:
+
+| Tab | Data source | Features |
+|-----|-------------|----------|
+| Reports | `reports_index.json` | Search/filter, sortable columns, total tests, color-coded pass rate, infinite scroll |
+| Cache Hits | `cache_hit_summary.json` | Hit counts, ODF version, sparkline trends, category/confidence/date filters, cross-version grouping, CSV export, bulk validate, "Ready to File" card |
+| Stats | `reports_index.json` + `cache_hit_summary.json` | Category donut chart, reports/week bar chart, top failing tests (clickable → Cache Hits) |
+| Bugs | `bug_filing_summary.json` | Filed/rejected DFBUGS with Jira links |
+| Status | `scanner_status.json` | Auto-refreshes 30s, active workers, pending queue, processed counts |
+
+URL hash persistence: `#cache?cf-cat=product_bug&cf-min=3` bookmarks the active tab and all filter values.
+
+Dashboard data files are regenerated at the end of each scanner cycle automatically.
+
+## Validation API
+
+For on-demand bug validation from the dashboard (the "Validate" button on each cache hit entry):
+
+```bash
+# Start the API (runs on port 8444, proxied through Apache at /api/):
+PYTHONPATH=. python -m ocs_ci.utility.log_analysis.scripts.validation_api \
+    --jira-config ~/jira.cfg \
+    --state-root /srv/log_analysis/state \
+    --hosted-root /srv/log_analysis/hosted \
+    --bind 0.0.0.0 --port 8444
+```
+
+Apache proxy config (add to the VirtualHost):
+```
+ProxyPass /api/ http://127.0.0.1:8444/
+ProxyPassReverse /api/ http://127.0.0.1:8444/
+```
+
+The API spawns validation in the background. Results are saved to `hosted/validations/<cache_key>.json` with a `results_index.json` manifest. The dashboard polls for results and displays them inline (decision, reclassification, code changes, duplicate resolution, session transcript link).
 
 ## State file
 

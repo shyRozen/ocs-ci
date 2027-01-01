@@ -158,9 +158,29 @@ Based on the agent's decision:
 
 The validation session transcript is saved to `bug_sessions/` under the run directory and linked from the report, so reviewers can see exactly why a bug was filed or rejected.
 
-Enable with `--jira-config ~/jira.cfg` on the scanner. Disable with `--no-bug-filing`. Test with `--bug-filing-dry-run` (validates but doesn't create Jira issues). Only fresh (non-cached) classifications are considered — cache hits are skipped since the bug was presumably already filed on first occurrence.
+The validation agent also provides a **second opinion** on the classification:
+- **Reclassification** — recommends a category change with explanation (e.g., product_bug → test_bug if the test uses a deprecated API)
+- **Code changes** — suggests ocs-ci code fixes with file, function, and description
+- **Report updates** — corrected root cause, recommended action, or notes about version-specific behavior
+- **Duplicate resolution** — for duplicates, reads the Jira issue and reports: status, fixed version, whether the fix applies to this version, and the resolution path
+
+Enable with `--jira-config ~/jira.cfg` on the scanner. Disable with `--no-bug-filing`. Test with `--bug-filing-dry-run`. The bug filing threshold is configurable via `--bug-filing-min-hits N` (default 2): the same failure must appear in at least N runs before a bug is filed. Set to 0 or 1 for immediate filing on first classification.
 
 Cost: ~$1-3 per product_bug validated (agentic call with Jira search + must-gather investigation).
+
+**Cache hit tracking.** Every cache hit is recorded in the authoritative cache file with the run_id, Jenkins URL, report URL, and timestamp. This tracks how many times each failure signature has been seen across runs and which runs reused a cached classification. Hit data is synced to the hosted cache copies so it's visible from the report links. The failure signature normalization handles `file.py:NNN` line number variations (normalized to `.py:N`) to prevent duplicate cache entries caused by minor code shifts between builds.
+
+**Dashboard.** The hosted `index.html` is a 5-tab interactive dashboard:
+
+- **Reports** — searchable/filterable table of all reports with sortable columns, total test count, color-coded pass rate, and infinite scroll
+- **Cache Hits** — all cached failure signatures with hit counts, ODF version, 12-week sparkline trend charts, category/confidence/date filters, cross-version grouping toggle, CSV export, "Ready to File" summary card, and a Validate button to trigger on-demand bug validation from the browser. Click a row to expand and see every run that hit this cache with links to the report (deep-linked to the specific failure card) and Jenkins
+- **Stats** — category distribution donut chart, reports-per-week bar chart, top failing tests (clickable → jumps to Cache Hits), with date/category filters
+- **Bugs** — filed and rejected DFBUGS issues with Jira links, status filter
+- **Status** — live scanner status (auto-refreshes every 30s): active workers with elapsed time, pending queue, processed counts
+
+All tabs support URL hash persistence (e.g., `#cache?cf-cat=product_bug&cf-min=3`) for bookmarkable/shareable filtered views.
+
+**Validation API.** A lightweight HTTP server (`scripts/validation_api.py`) runs on port 8444 and is proxied through Apache at `/api/`. The dashboard's Validate buttons POST to it, triggering an agentic validation in the background. Results (decision, reclassification, code changes, duplicate resolution) are saved to `hosted/validations/` and displayed inline in the Cache Hits tab with a link to the full session transcript.
 
 **Suggested fixes for test bugs.** When a failure is classified as `test_bug`, the AI generates a suggested code fix. If the upstream ocs-ci repo is accessible (cloned automatically to `~/.ocs-ci/upstream-repo/ocs-ci`), the AI reads the actual source file from the matching release branch using `git show` to verify the bug exists and produce an accurate fix. It also checks `master` to determine if the fix already exists and just needs a cherry-pick. The suggested fix includes:
 - **File and function** where the change goes
@@ -214,7 +234,7 @@ AI classification costs money. The module has several safeguards:
 
 - **Known issues bypass AI** -- regex-matched failures skip AI entirely (free)
 - **Signature deduplication** -- failures with identical tracebacks share one AI call. A run with 40 failures but only 10 unique tracebacks makes 10 AI calls, not 40.
-- **Caching** -- results cached for 30 days (configurable via `--cache-ttl`). Re-analyzing the same run is free. Cache files are self-contained records that include: full run metadata (platform, ODF/OCP versions, deployment type, launch name, Jenkins URL, run timestamp), test details (name, class, squad, status, polarion ID, traceback), classification metadata (model used, agentic flag), and all analysis fields (bug details, suggested fix, must-gather URLs). Cache hits are indicated in the HTML report with a clickable link to the cache file. When a cache hit comes from a different test (same failure signature), the report shows the original "Cache Test" name for traceability.
+- **Caching** -- results cached for 30 days (configurable via `--cache-ttl`). Re-analyzing the same run is free. Cache files are self-contained records that include: full run metadata (platform, ODF/OCP versions, deployment type, launch name, Jenkins URL, run timestamp), test details (name, class, squad, status, polarion ID, traceback), classification metadata (model used, agentic flag), all analysis fields (bug details, suggested fix, must-gather URLs), and **hit tracking** (list of runs that reused this result with run_id, Jenkins URL, report link, and timestamp). Cache hits are indicated in the HTML report with a clickable link to the cache file. When a cache hit comes from a different test (same failure signature), the report shows the original "Cache Test" name for traceability. Failure signatures normalize `file.py:NNN` line numbers to `.py:N` so that minor code shifts between builds don't create duplicate cache entries.
 - **Budget cap** -- `--max-budget-usd 0.50` (default) limits spend per AI call
 - **Failure limit** -- `--max-failures 30` (default) caps total AI calls per run
 
@@ -329,7 +349,7 @@ The scanner (and the CLI, when pointed at it) writes reports to a local director
 
 The web server must serve the hosted root over HTTPS (TLS 1.2 or higher, a valid certificate, bound to a specific address and not `0.0.0.0`). Hosted files are world-readable.
 
-Each run is written to `<hosted root>/<cluster>/<run_id>/` (`ai_analysis_report_<n>.html`, `ai_analysis_report_<n>.json`, `ai_analysis_<n>.log`, `report_meta.json`, `sessions/`, `evidence/`, `cache/`, `bug_sessions/`). `cache/` holds a copy of each cache record the report links to, because the cache itself is not served. `<hosted root>/index.html` is a search page over `reports_index.json`. Both are maintained by `--update-index`. `<n>` is the number in the JUnit XML file name (`test_results_<n>.xml`; `upgrade_test_results_<n>.xml` gives `ai_analysis_report_upgrade_<n>.html`), the same naming the scanner used on the old log server. The scanner always writes the JSON report (same data as the HTML) next to the HTML report; it is not linked from the search page. Runs analysed before this was added have no JSON file.
+Each run is written to `<hosted root>/<cluster>/<run_id>/` (`ai_analysis_report_<n>.html`, `ai_analysis_report_<n>.json`, `ai_analysis_<n>.log`, `report_meta.json`, `sessions/`, `evidence/`, `cache/`, `bug_sessions/`). The hosted root also contains dashboard data files generated at the end of each scanner cycle: `cache_hit_summary.json`, `bug_filing_summary.json`, `scanner_status.json`, and `validations/` (on-demand validation results and session transcripts). `cache/` holds a copy of each cache record the report links to, because the cache itself is not served. `<hosted root>/index.html` is a search page over `reports_index.json`. Both are maintained by `--update-index`. `<n>` is the number in the JUnit XML file name (`test_results_<n>.xml`; `upgrade_test_results_<n>.xml` gives `ai_analysis_report_upgrade_<n>.html`), the same naming the scanner used on the old log server. The scanner always writes the JSON report (same data as the HTML) next to the HTML report; it is not linked from the search page. Runs analysed before this was added have no JSON file.
 
 Run directories whose run date is older than 90 days are deleted by the scanner (`--retention-days`, 0 keeps everything). The cleanup can also run alone:
 
@@ -477,7 +497,7 @@ ocs_ci/utility/log_analysis/
 |-- __init__.py                  # analyze_run() entry point
 |-- cli.py                       # analyze-logs and analyze-trends commands
 |-- models.py                    # TestResult, FailureAnalysis, RunAnalysis dataclasses
-|-- cache.py                     # File-based analysis result caching
+|-- cache.py                     # File-based analysis result caching (with hit tracking)
 |-- exceptions.py                # LogAnalysisError, AIBackendError, etc.
 |
 |-- ai/                          # AI classification backends
@@ -510,11 +530,19 @@ ocs_ci/utility/log_analysis/
 |   |-- ci_hook.py               # pytest plugin for CI post-session analysis
 |   +-- scanner.py               # Cron-driven scanner for unprocessed test runs
 |
+|-- scripts/                     # Standalone utilities
+|   |-- backfill_cache_hits.py   # Backfill cache hit tracking from existing reports
+|   |-- validate_cache_entry.py  # Validate a single cache entry (bug pipeline dry run)
+|   +-- validation_api.py        # HTTP API server for dashboard validation buttons
+|
 +-- reporting/                   # Report generation
     |-- report_builder.py        # JSON, Markdown, HTML report builder
+    |-- index.py                 # Report index, cache/bug/status summary generation
+    |-- static/
+    |   +-- index.html.tmpl      # 5-tab dashboard (Reports, Cache Hits, Stats, Bugs, Status)
     +-- templates/
         |-- analysis_report.md.j2     # Single-run Markdown report
-        |-- analysis_report.html.j2   # Single-run HTML report (styled, interactive)
+        |-- analysis_report.html.j2   # Single-run HTML report (styled, interactive, deep-linkable)
         |-- trends_report.md.j2       # Cross-run Markdown trend report
         |-- trends_report.html.j2     # Cross-run HTML trend report (with Chart.js graphs)
         +-- jira_comment.j2           # Jira comment format

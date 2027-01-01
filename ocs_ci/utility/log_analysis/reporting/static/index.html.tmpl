@@ -564,6 +564,7 @@ function pollValidation(cacheKey) {
         var badgeCls = dec === "file" ? "filed" : dec === "reject" ? "rejected" : dec === "duplicate" ? "duplicate" : "pending";
         var cellHtml = '<span class="badge badge-'+badgeCls+'">'+dec+'</span>';
         if (d.session_url) cellHtml += ' <a href="'+d.session_url+'" target="_blank" style="font-size:11px">session</a>';
+        cellHtml += ' <a href="validation_viewer.html?key='+cacheKey+'" target="_blank" style="font-size:11px">report</a>';
         btn.parentNode.innerHTML = cellHtml;
         if (res) {
           res.innerHTML = buildValidationDetail(d);
@@ -591,7 +592,8 @@ function buildValidationDetail(d) {
   if (d.reclassify) html += '<br><span class="badge badge-' + d.reclassify + '">→ ' + d.reclassify.replace(/_/g," ") + '</span> ' + (d.reclassify_reason || "");
   if (d.code_change) html += '<br><strong>Code change needed:</strong> ' + (d.code_file ? '<code>' + d.code_file + '</code> — ' : '') + d.code_change;
   if (d.report_notes) html += '<br><strong>Notes:</strong> ' + d.report_notes;
-  if (d.session_url) html += '<br><a href="' + d.session_url + '" target="_blank">Full validation session</a>';
+  if (d.session_url) html += '<br><a href="' + d.session_url + '" target="_blank">Full session</a>';
+  html += ' <a href="validation_viewer.html?key='+(d.cache_key||"")+'" target="_blank" style="margin-left:8px">View report</a>';
   return html;
 }
 
@@ -821,6 +823,7 @@ function renderCache() {
       var dec = vr.decision || "";
       vtd.innerHTML = '<span class="badge badge-'+(dec==="file"?"filed":dec==="reject"?"rejected":dec==="duplicate"?"duplicate":"pending")+'">'+dec+'</span>';
       if (vr.session_url) vtd.innerHTML += ' <a href="'+vr.session_url+'" target="_blank" style="font-size:11px">session</a>';
+      vtd.innerHTML += ' <a href="validation_viewer.html?key='+e.cache_key+'" target="_blank" style="font-size:11px">report</a>';
     } else {
       var vbtn = document.createElement("button");
       vbtn.id = "vbtn-" + e.cache_key;

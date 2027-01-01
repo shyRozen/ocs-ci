@@ -133,8 +133,8 @@ description to judge whether it describes the same underlying defect — not jus
         "needed": true or false,
         "file": "tests/functional/path/to/test_file.py",
         "function": "test_function_name",
-        "description": "What needs to change and why — e.g., add skipif for ODF >= 4.19 since the ConfigMap was replaced by CNPG",
-        "suggestion": "Concise code change description or diff snippet"
+        "description": "What needs to change and why",
+        "diff": "Unified diff showing the change:\n--- a/tests/functional/path/to/test_file.py\n+++ b/tests/functional/path/to/test_file.py\n@@ -42,6 +42,7 @@ class TestExample:\n     @pytest.mark.polarion_id('OCS-1234')\n+    @skipif_ocs_version('>=4.19')\n     def test_example(self):"
     },
     "report_updates": {
         "needed": true or false,

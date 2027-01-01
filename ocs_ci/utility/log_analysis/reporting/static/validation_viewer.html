@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Validation Result</title>
+<style>
+:root { --bg:#f5f7fa; --card:#fff; --border:#e2e8f0; --text:#1a202c; --text2:#64748b; --accent:#3b82f6; --green:#22c55e; --red:#ef4444; --orange:#f59e0b; }
+@media (prefers-color-scheme:dark) { :root { --bg:#0f172a; --card:#1e293b; --border:#334155; --text:#e2e8f0; --text2:#94a3b8; } }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif; background:var(--bg); color:var(--text); padding:24px; line-height:1.6; }
+.container { max-width:900px; margin:0 auto; }
+.header { background:linear-gradient(135deg,#1e293b,#334155); color:#fff; border-radius:12px; padding:24px 32px; margin-bottom:24px; }
+.header h1 { font-size:20px; }
+.header .sub { color:#94a3b8; font-size:13px; margin-top:4px; }
+.card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:20px; margin-bottom:16px; }
+.card h2 { font-size:15px; font-weight:700; margin-bottom:12px; color:var(--text2); text-transform:uppercase; letter-spacing:0.3px; }
+.badge { display:inline-block; padding:3px 10px; border-radius:10px; font-size:12px; font-weight:600; }
+.badge-file,.badge-filed { background:#f0fdf4; color:#16a34a; }
+.badge-reject,.badge-rejected { background:#fef2f2; color:#dc2626; }
+.badge-duplicate { background:#fefce8; color:#ca8a04; }
+.field { margin-bottom:12px; }
+.field-label { font-size:11px; text-transform:uppercase; letter-spacing:0.3px; color:var(--text2); margin-bottom:2px; }
+.field-value { font-size:14px; }
+.diff { background:#1e293b; color:#e2e8f0; padding:16px; border-radius:8px; font-family:monospace; font-size:13px; white-space:pre-wrap; word-break:break-word; overflow-x:auto; line-height:1.5; }
+.diff .add { color:#4ade80; }
+.diff .del { color:#f87171; }
+.diff .hdr { color:#60a5fa; }
+dl { display:grid; grid-template-columns:160px 1fr; gap:6px 12px; font-size:13px; }
+dt { font-weight:600; color:var(--text2); }
+dd { margin:0; }
+.steps { list-style:none; padding:0; counter-reset:step; }
+.steps li { padding:4px 0; }
+.jira-link { color:var(--accent); font-weight:600; }
+.error { color:var(--red); text-align:center; padding:40px; }
+#loading { text-align:center; padding:60px; color:var(--text2); }
+</style>
+</head>
+<body>
+<div class="container">
+<div id="loading">Loading validation result...</div>
+<div id="content" style="display:none"></div>
+<div id="error-msg" class="error" style="display:none"></div>
+</div>
+<script>
+var params = new URLSearchParams(location.search);
+var key = params.get("key");
+if (!key) {
+  document.getElementById("loading").style.display = "none";
+  document.getElementById("error-msg").style.display = "block";
+  document.getElementById("error-msg").textContent = "No cache key specified. Use ?key=<cache_key>";
+} else {
+  fetch("validations/" + key + ".json", {cache:"no-cache"})
+    .then(function(r) { if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); })
+    .then(render)
+    .catch(function(err) {
+      document.getElementById("loading").style.display = "none";
+      document.getElementById("error-msg").style.display = "block";
+      document.getElementById("error-msg").textContent = "Could not load: " + err.message;
+    });
+}
+
+function esc(s) { var d=document.createElement("div"); d.textContent=s; return d.innerHTML; }
+
+function renderDiff(code) {
+  if (!code) return "";
+  return code.split("\n").map(function(line) {
+    if (line.match(/^@@/)) return '<span class="hdr">' + esc(line) + '</span>';
+    if (line.match(/^\+/)) return '<span class="add">' + esc(line) + '</span>';
+    if (line.match(/^-/)) return '<span class="del">' + esc(line) + '</span>';
+    return esc(line);
+  }).join("\n");
+}
+
+function render(d) {
+  document.getElementById("loading").style.display = "none";
+  var c = document.getElementById("content");
+  c.style.display = "block";
+  var dec = d.decision || "unknown";
+  var cls = dec==="file"?"filed":dec==="reject"?"rejected":dec==="duplicate"?"duplicate":"filed";
+  var html = '';
+
+  // Header
+  html += '<div class="header"><h1>' + esc(d.test_name||"Validation Result") + '</h1>';
+  html += '<div class="sub"><span class="badge badge-'+cls+'">'+dec+'</span>';
+  if (d.completed_at) html += ' &mdash; ' + d.completed_at.slice(0,19).replace("T"," ");
+  html += '</div></div>';
+
+  // Decision
+  html += '<div class="card"><h2>Decision</h2>';
+  html += '<div class="field"><div class="field-value">' + esc(d.reason||"") + '</div></div>';
+  if (d.duplicate_key) {
+    html += '<div class="field"><div class="field-label">Duplicate Of</div>';
+    html += '<div class="field-value"><a class="jira-link" href="https://redhat.atlassian.net/browse/'+d.duplicate_key+'" target="_blank">'+d.duplicate_key+'</a></div></div>';
+  }
+  var dr = d.duplicate_resolution || {};
+  if (dr.status) {
+    html += '<div class="field"><div class="field-label">Duplicate Status</div><div class="field-value">';
+    html += esc(dr.status);
+    if (dr.fixed_in_version) html += ' &mdash; fixed in ' + esc(dr.fixed_in_version);
+    html += '</div></div>';
+    if (dr.resolution_path) {
+      html += '<div class="field"><div class="field-label">Resolution Path</div><div class="field-value">' + esc(dr.resolution_path) + '</div></div>';
+    }
+  }
+  html += '</div>';
+
+  // Shared analysis (group validation)
+  var sa = d.shared_analysis || {};
+  if (sa.summary) {
+    html += '<div class="card"><h2>Cross-Version Analysis</h2>';
+    html += '<div class="field"><div class="field-value">' + esc(sa.summary) + '</div></div>';
+    if (sa.versions_affected) html += '<div class="field"><div class="field-label">Versions Affected</div><div class="field-value">' + esc(sa.versions_affected.join(", ")) + '</div></div>';
+    html += '<div class="field"><div class="field-label">Same Root Cause</div><div class="field-value">' + (sa.same_root_cause?"Yes":"No") + '</div></div>';
+    html += '</div>';
+  }
+
+  // Reclassification
+  var rc = d.reclassification || {};
+  if (rc.recommended) {
+    html += '<div class="card"><h2>Reclassification</h2>';
+    html += '<div class="field"><div class="field-label">Recommended Category</div><div class="field-value"><span class="badge badge-'+esc(rc.new_category||"")+'">'+esc((rc.new_category||"").replace(/_/g," "))+'</span></div></div>';
+    html += '<div class="field"><div class="field-label">Explanation</div><div class="field-value">' + esc(rc.explanation||"") + '</div></div>';
+    html += '</div>';
+  }
+
+  // Code Changes
+  var cc = d.code_changes || {};
+  if (cc.needed) {
+    html += '<div class="card"><h2>Code Changes Needed</h2>';
+    if (cc.file) html += '<div class="field"><div class="field-label">File</div><div class="field-value"><code>' + esc(cc.file) + '</code></div></div>';
+    if (cc.function) html += '<div class="field"><div class="field-label">Function</div><div class="field-value"><code>' + esc(cc.function) + '</code></div></div>';
+    if (cc.description) html += '<div class="field"><div class="field-label">Description</div><div class="field-value">' + esc(cc.description) + '</div></div>';
+    if (cc.diff) html += '<div class="field"><div class="field-label">Suggested Diff</div><div class="diff">' + renderDiff(cc.diff) + '</div></div>';
+    if (cc.suggestion && !cc.diff) html += '<div class="field"><div class="field-label">Suggestion</div><div class="diff">' + renderDiff(cc.suggestion) + '</div></div>';
+    html += '</div>';
+  }
+
+  // Report Updates
+  var ru = d.report_updates || {};
+  if (ru.needed) {
+    html += '<div class="card"><h2>Report Updates</h2>';
+    if (ru.updated_root_cause) html += '<div class="field"><div class="field-label">Updated Root Cause</div><div class="field-value">' + esc(ru.updated_root_cause) + '</div></div>';
+    if (ru.updated_recommended_action) html += '<div class="field"><div class="field-label">Updated Action</div><div class="field-value">' + esc(ru.updated_recommended_action) + '</div></div>';
+    if (ru.notes) html += '<div class="field"><div class="field-label">Notes</div><div class="field-value">' + esc(ru.notes) + '</div></div>';
+    html += '</div>';
+  }
+
+  // Bug Details
+  var bd = d.improved_bug_details || {};
+  if (bd.bug_subject) {
+    html += '<div class="card"><h2>Bug Details</h2>';
+    html += '<dl>';
+    if (bd.bug_subject) html += '<dt>Subject</dt><dd>' + esc(bd.bug_subject) + '</dd>';
+    if (bd.platform) html += '<dt>Platform</dt><dd>' + esc(bd.platform) + '</dd>';
+    if (bd.deployment_type_ocp) html += '<dt>OCP Deployment</dt><dd>' + esc(bd.deployment_type_ocp) + '</dd>';
+    if (bd.deployment_type_odf) html += '<dt>ODF Deployment</dt><dd>' + esc(bd.deployment_type_odf) + '</dd>';
+    var cv = bd.component_versions || {};
+    var vers = Object.keys(cv).filter(function(k){return cv[k]}).map(function(k){return k.toUpperCase()+": "+cv[k]}).join(", ");
+    if (vers) html += '<dt>Versions</dt><dd>' + esc(vers) + '</dd>';
+    if (bd.impacts_ability_to_work) html += '<dt>Impacts Work</dt><dd>' + esc(bd.impacts_ability_to_work) + '</dd>';
+    if (bd.workaround) html += '<dt>Workaround</dt><dd>' + esc(bd.workaround) + '</dd>';
+    if (bd.reproducible) html += '<dt>Reproducible</dt><dd>' + esc(bd.reproducible) + '</dd>';
+    if (bd.regression_info) html += '<dt>Regression</dt><dd>' + esc(bd.regression_info) + '</dd>';
+    html += '</dl>';
+    if (bd.description) html += '<div class="field" style="margin-top:12px"><div class="field-label">Description</div><div class="field-value" style="white-space:pre-wrap">' + esc(bd.description) + '</div></div>';
+    if (bd.steps_to_reproduce && bd.steps_to_reproduce.length) {
+      html += '<div class="field"><div class="field-label">Steps to Reproduce</div><ol class="steps">';
+      bd.steps_to_reproduce.forEach(function(s) { html += '<li>' + esc(s.replace(/^\d+\.\s*/,"")) + '</li>'; });
+      html += '</ol></div>';
+    }
+    if (bd.actual_results) html += '<div class="field"><div class="field-label">Actual Results</div><div class="field-value">' + esc(bd.actual_results) + '</div></div>';
+    if (bd.expected_results) html += '<div class="field"><div class="field-label">Expected Results</div><div class="field-value">' + esc(bd.expected_results) + '</div></div>';
+    if (bd.additional_info) html += '<div class="field"><div class="field-label">Additional Info</div><div class="field-value" style="white-space:pre-wrap;font-size:12px">' + esc(bd.additional_info) + '</div></div>';
+    html += '</div>';
+  }
+
+  // Jira Searches
+  var js = d.jira_searches || [];
+  if (js.length) {
+    html += '<div class="card"><h2>Jira Searches Performed</h2>';
+    js.forEach(function(s) {
+      html += '<div class="field"><div class="field-label">JQL</div><div class="field-value" style="font-size:12px;font-family:monospace">' + esc(s.jql||"") + '</div>';
+      html += '<div style="font-size:12px;color:var(--text2)">' + (s.results_count||0) + ' results';
+      if (s.relevant_matches && s.relevant_matches.length) html += ' &mdash; relevant: ' + s.relevant_matches.map(function(k){return '<a class="jira-link" href="https://redhat.atlassian.net/browse/'+k+'" target="_blank">'+k+'</a>'}).join(", ");
+      html += '</div></div>';
+    });
+    html += '</div>';
+  }
+
+  // Session link
+  if (d.session_url) {
+    html += '<div class="card"><a href="' + d.session_url + '" target="_blank" style="font-size:13px">View full validation session transcript</a></div>';
+  }
+
+  c.innerHTML = html;
+}
+</script>
+</body>
+</html>

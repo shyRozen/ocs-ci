@@ -100,20 +100,26 @@ def _read_index(index_path: str) -> list:
     return data if isinstance(data, list) else []
 
 
+VIEWER_SOURCE = os.path.join(os.path.dirname(__file__), "static", "validation_viewer.html")
+
+
 def install_page(root: str) -> None:
-    """Copy the search page to the hosted root if it is missing or outdated."""
-    target = os.path.join(root, PAGE_NAME)
-    with open(PAGE_SOURCE, "rb") as f:
-        wanted = f.read()
-    try:
-        with open(target, "rb") as f:
-            if f.read() == wanted:
-                return
-    except OSError:
-        pass
-    tmp = f"{target}.{os.getpid()}.tmp"
-    shutil.copyfile(PAGE_SOURCE, tmp)
-    os.replace(tmp, target)
+    """Copy the search page and viewer to the hosted root if missing or outdated."""
+    for src, name in [(PAGE_SOURCE, PAGE_NAME), (VIEWER_SOURCE, "validation_viewer.html")]:
+        if not os.path.isfile(src):
+            continue
+        target = os.path.join(root, name)
+        with open(src, "rb") as f:
+            wanted = f.read()
+        try:
+            with open(target, "rb") as f:
+                if f.read() == wanted:
+                    continue
+        except OSError:
+            pass
+        tmp = f"{target}.{os.getpid()}.tmp"
+        shutil.copyfile(src, tmp)
+        os.replace(tmp, target)
 
 
 def update_index(root: str, entry: dict) -> None:

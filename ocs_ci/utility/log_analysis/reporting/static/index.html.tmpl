@@ -688,7 +688,39 @@ function bulkValidateTogether() {
 
 function revalidate(cacheKey) {
   delete _validationResults[cacheKey];
-  triggerValidation(cacheKey, "");
+  // Find the validate cell and replace with a running button
+  var btn = document.createElement("button");
+  btn.id = "vbtn-" + cacheKey;
+  btn.textContent = "Running...";
+  btn.disabled = true;
+  btn.style.cssText = "font-size:11px;padding:3px 8px;border:1px solid var(--accent);border-radius:4px;background:transparent;color:var(--accent);cursor:default";
+  // Find the cell that has the re-validate button we just clicked
+  var existing = document.querySelector('button[onclick*="revalidate"]');
+  // Find the specific one for this key
+  var all = document.querySelectorAll ? document.querySelectorAll('button') : [];
+  for (var i = 0; i < all.length; i++) {
+    var oc = all[i].getAttribute("onclick") || "";
+    if (oc.indexOf("revalidate") >= 0 && oc.indexOf(cacheKey) >= 0) { existing = all[i]; break; }
+  }
+  if (existing && existing.parentNode) {
+    existing.parentNode.textContent = "";
+    existing.parentNode.appendChild(btn);
+  }
+  // Clear the detail row
+  var res = $("vres-" + cacheKey);
+  if (res) { res.innerHTML = ""; res.style.display = "none"; }
+  // Trigger validation via API
+  fetch(VALIDATION_API + "/validate", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({cache_key: cacheKey, version: ""})
+  }).then(function(r) { return r.json(); }).then(function(d) {
+    if (d.status === "started" || d.status === "already_running") {
+      pollValidation(cacheKey);
+    } else {
+      btn.textContent = "Error";
+    }
+  }).catch(function() { btn.textContent = "API offline"; });
 }
 
 // Sparkline: tiny bar chart of hits over time (last 12 weeks)

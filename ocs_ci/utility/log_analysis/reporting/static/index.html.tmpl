@@ -691,18 +691,24 @@ function groupCrossVersion(entries) {
   var groups = {};
   entries.forEach(function(e) {
     var key = e.test_name + "|" + e.category;
-    if (!groups[key]) groups[key] = {test_name:e.test_name, category:e.category, odf_version:"(all)", confidence:0, hit_count:0, hits:[], first_seen:"9999", last_hit:"", jira_key:"", bug_filing_status:"", cache_key:e.cache_key};
+    if (!groups[key]) groups[key] = {test_name:e.test_name, category:e.category, odf_version:"", _versions:[], confidence:0, hit_count:0, hits:[], first_seen:"9999", last_hit:"", jira_key:"", bug_filing_status:"", cache_key:e.cache_key};
     var g = groups[key];
     g.hit_count += e.hit_count;
     g.confidence = Math.max(g.confidence, e.confidence);
     if (e.first_seen && e.first_seen < g.first_seen) g.first_seen = e.first_seen;
     if (e.last_hit && e.last_hit > g.last_hit) g.last_hit = e.last_hit;
+    if (e.odf_version && g._versions.indexOf(e.odf_version) < 0) g._versions.push(e.odf_version);
+    // Tag each hit with its version
+    (e.hits || []).forEach(function(h) { if (!h._ver) h._ver = e.odf_version||""; });
     g.hits = g.hits.concat(e.hits || []);
     if (e.jira_key) { g.jira_key = e.jira_key; g.bug_filing_status = e.bug_filing_status; }
-    if (e.odf_version && g.odf_version !== "(all)") g.odf_version = "(all)";
   });
   var result = Object.values(groups);
-  result.forEach(function(g) { if(g.first_seen==="9999") g.first_seen=""; });
+  result.forEach(function(g) {
+    if (g.first_seen === "9999") g.first_seen = "";
+    g._versions.sort();
+    g.odf_version = g._versions.join(", ");
+  });
   return result;
 }
 
@@ -864,7 +870,8 @@ function renderCache() {
           reportLink = '<a href="'+h.report_url+anchor+'" target="_blank">report</a>';
         }
         var jenkinsLink = h.jenkins_url ? '<a href="'+h.jenkins_url+'" target="_blank">jenkins</a>' : '';
-        ul += '<li><span>'+fmtShort(h.hit_at)+'</span><span>Run: '+h.run_id+'</span><span>'+reportLink+'</span><span>'+jenkinsLink+'</span></li>';
+        var verTag = h._ver ? '<span style="font-size:10px;color:var(--accent);font-weight:600">'+h._ver+'</span>' : '';
+        ul += '<li><span>'+fmtShort(h.hit_at)+'</span>'+verTag+'<span>Run: '+h.run_id+'</span><span>'+reportLink+'</span><span>'+jenkinsLink+'</span></li>';
       });
       ul += '</ul>';
       dtd.innerHTML = ul;

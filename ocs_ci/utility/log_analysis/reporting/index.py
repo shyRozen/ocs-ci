@@ -251,6 +251,8 @@ def rebuild_cache_summary(sr: str, hr: str) -> int:
     rejected = bug_state.get("rejected", {})
 
     for version_dir in sorted(glob.glob(os.path.join(cache_base, "*_cache_dir"))):
+        vdir_name = os.path.basename(version_dir).replace("_cache_dir", "")
+        odf_version = vdir_name.replace("_", ".")
         for cache_file in sorted(glob.glob(os.path.join(version_dir, "*.json"))):
             try:
                 with open(cache_file) as f:
@@ -279,6 +281,7 @@ def rebuild_cache_summary(sr: str, hr: str) -> int:
                 {
                     "cache_key": cache_key,
                     "test_name": data.get("test_name", ""),
+                    "odf_version": odf_version,
                     "category": analysis.get("category", ""),
                     "confidence": analysis.get("confidence", 0),
                     "hit_count": hit_count,

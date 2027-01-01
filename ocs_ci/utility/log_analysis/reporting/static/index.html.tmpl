@@ -205,7 +205,7 @@ a:hover { text-decoration: underline; }
     <div class="error" id="cache-error"></div>
     <table>
       <thead><tr>
-        <th data-csort="test_name">Test Name</th><th data-csort="category">Category</th><th class="num" data-csort="confidence">Confidence</th>
+        <th data-csort="test_name">Test Name</th><th data-csort="category">Category</th><th data-csort="odf_version">ODF</th><th class="num" data-csort="confidence">Confidence</th>
         <th class="num" data-csort="hit_count">Hits</th><th data-csort="first_seen">First Seen</th><th data-csort="last_hit">Last Hit</th><th>Jira</th><th>Validate</th>
       </tr></thead>
       <tbody id="cache-rows"></tbody>
@@ -655,6 +655,7 @@ function renderCache() {
     tr.className = "expand-row";
     cell(tr, e.test_name);
     cellHtml(tr, badge(e.category));
+    cell(tr, e.odf_version || "");
     cell(tr, (e.confidence*100).toFixed(0)+"%", "num");
     cell(tr, e.hit_count, "num");
     cell(tr, fmtShort(e.first_seen));
@@ -689,7 +690,7 @@ function renderCache() {
     var vresRow = document.createElement("tr");
     vresRow.className = "expand-detail";
     var vresTd = document.createElement("td");
-    vresTd.colSpan = 8;
+    vresTd.colSpan = 9;
     vresTd.id = "vres-" + e.cache_key;
     vresTd.style.cssText = "display:none;padding:8px 24px;font-size:12px;background:var(--bg)";
     if (vr && vr.status === "complete") {
@@ -703,7 +704,7 @@ function renderCache() {
       var dr = document.createElement("tr");
       dr.className = "expand-detail";
       var dtd = document.createElement("td");
-      dtd.colSpan = 8;
+      dtd.colSpan = 9;
       dtd.style.background = "var(--bg)";
       dtd.style.padding = "12px 24px";
       var ul = '<ul class="detail-list">';

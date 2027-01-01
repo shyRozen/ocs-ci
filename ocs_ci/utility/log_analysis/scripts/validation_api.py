@@ -35,6 +35,9 @@ _config = {}
 
 class ValidationHandler(BaseHTTPRequestHandler):
     def do_POST(self):
+        if self.path == "/validate-group":
+            self._handle_validate_group()
+            return
         if self.path != "/validate":
             self._json_response(404, {"error": "not found"})
             return
@@ -100,6 +103,61 @@ class ValidationHandler(BaseHTTPRequestHandler):
             self._json_response(200, {"status": "started", "cache_key": cache_key})
         except Exception as e:
             log.error(f"Failed to start validation: {e}")
+            self._json_response(500, {"status": "error", "error": str(e)})
+
+    def _handle_validate_group(self):
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            body = json.loads(self.rfile.read(length)) if length else {}
+        except (json.JSONDecodeError, ValueError):
+            self._json_response(400, {"error": "invalid JSON"})
+            return
+
+        cache_keys = body.get("cache_keys", [])
+        versions = body.get("versions", [])
+        if not cache_keys or len(cache_keys) < 2:
+            self._json_response(400, {"error": "need at least 2 cache_keys"})
+            return
+
+        if len(versions) < len(cache_keys):
+            versions.extend([""] * (len(cache_keys) - len(versions)))
+
+        cmd = [
+            sys.executable,
+            "-c",
+            "import json,sys;"
+            "from ocs_ci.utility.log_analysis.scripts"
+            ".validate_cache_entry import validate_group;"
+            "r=validate_group(%s,%s,%s,%s,%s);"
+            "print(json.dumps(r))"
+            % (
+                repr(cache_keys),
+                repr(versions),
+                repr(_config["jira_config"]),
+                repr(_config["state_root"]),
+                repr(_config["hosted_root"]),
+            ),
+        ]
+        env = os.environ.copy()
+        env["PYTHONPATH"] = _config.get("ocs_ci_path", ".")
+
+        try:
+            subprocess.Popen(
+                cmd,
+                cwd=_config.get("ocs_ci_path", "."),
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            log.info(
+                "Started group validation for %d keys (%s)",
+                len(cache_keys),
+                cache_keys[0],
+            )
+            self._json_response(200, {"status": "started", "cache_keys": cache_keys})
+        except Exception as e:
+            log.error("Failed to start group validation: %s", e)
             self._json_response(500, {"status": "error", "error": str(e)})
 
     def do_GET(self):

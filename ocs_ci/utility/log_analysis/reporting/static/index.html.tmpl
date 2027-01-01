@@ -209,6 +209,7 @@ a:hover { text-decoration: underline; }
       <div style="display:flex;gap:8px">
         <button onclick="exportCacheCSV()" style="font-size:11px;padding:4px 10px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);cursor:pointer">Export CSV</button>
         <button onclick="bulkValidate()" id="bulk-validate-btn" style="font-size:11px;padding:4px 10px;border:1px solid var(--accent);border-radius:4px;background:transparent;color:var(--accent);cursor:pointer;display:none">Validate Selected</button>
+        <button onclick="bulkValidateTogether()" id="bulk-together-btn" style="font-size:11px;padding:4px 10px;border:1px solid var(--green);border-radius:4px;background:transparent;color:var(--green);cursor:pointer;display:none;font-weight:600">Validate Together</button>
       </div>
     </div>
     <div class="error" id="cache-error"></div>
@@ -622,11 +623,44 @@ function toggleSelect(cb) {
 }
 function updateBulkBtn() {
   var btn = $("bulk-validate-btn");
-  btn.style.display = _selectedKeys.size > 0 ? "inline-block" : "none";
-  btn.textContent = "Validate Selected (" + _selectedKeys.size + ")";
+  var together = $("bulk-together-btn");
+  var n = _selectedKeys.size;
+  btn.style.display = n > 0 ? "inline-block" : "none";
+  btn.textContent = "Validate Selected (" + n + ")";
+  // Show "Validate Together" if all selected share the same test name
+  if (n >= 2) {
+    var names = new Set();
+    cFiltered.forEach(function(e) { if (_selectedKeys.has(e.cache_key)) names.add(e.test_name); });
+    together.style.display = names.size === 1 ? "inline-block" : "none";
+    together.textContent = "Validate Together (" + n + ")";
+  } else {
+    together.style.display = "none";
+  }
 }
 function bulkValidate() {
   _selectedKeys.forEach(function(key) { triggerValidation(key, ""); });
+  _selectedKeys.clear();
+  updateBulkBtn();
+}
+function bulkValidateTogether() {
+  var keys = Array.from(_selectedKeys);
+  if (keys.length < 2) return;
+  // Set all buttons to running
+  keys.forEach(function(k) {
+    var btn = $("vbtn-"+k);
+    if (btn && btn.textContent) { btn.textContent = "Running..."; btn.disabled = true; }
+  });
+  fetch(VALIDATION_API + "/validate-group", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({cache_keys: keys, versions: []})
+  }).then(function(r) { return r.json(); }).then(function(d) {
+    if (d.status === "started") {
+      keys.forEach(function(k) { pollValidation(k); });
+    }
+  }).catch(function() {
+    keys.forEach(function(k) { var b=$("vbtn-"+k); if(b){b.textContent="API offline";b.disabled=false;} });
+  });
   _selectedKeys.clear();
   updateBulkBtn();
 }

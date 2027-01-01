@@ -391,6 +391,45 @@ class ClaudeCodeBackend(AIBackend):
             "session_text": result.get("session_text", ""),
         }
 
+    def validate_bug_group(
+        self,
+        test_name: str,
+        entries: list,
+        jira_config_path: str = "",
+    ) -> dict:
+        """Validate multiple occurrences of the same test failure together.
+
+        Args:
+            test_name: Common test name
+            entries: List of dicts with cache_key, odf_version, category,
+                     confidence, hit_count, root_cause_summary, evidence,
+                     traceback, bug_details, must_gather_url
+            jira_config_path: Path to Jira INI config
+
+        Returns dict with shared_analysis, jira_searches_performed,
+        per_entry (keyed by cache_key), session_id, session_text
+        """
+        template = self.jinja_env.get_template("validate_bug_group.j2")
+        prompt = template.render(
+            test_name=test_name,
+            entries=entries,
+            jira_config_path=jira_config_path,
+        )
+
+        result = self._call_claude_agentic(
+            prompt,
+            context=f"validate_group:{test_name}",
+            allowed_tools="Bash",
+        )
+
+        return {
+            "shared_analysis": result.get("shared_analysis", {}),
+            "jira_searches_performed": result.get("jira_searches_performed", []),
+            "per_entry": result.get("per_entry", {}),
+            "session_id": result.get("session_id", ""),
+            "session_text": result.get("session_text", ""),
+        }
+
     def _call_claude(self, prompt: str, json_schema: str, context: str = "") -> dict:
         """
         Call claude CLI in non-interactive mode.

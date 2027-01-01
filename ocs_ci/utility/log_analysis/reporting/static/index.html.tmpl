@@ -698,8 +698,8 @@ function groupCrossVersion(entries) {
     if (e.first_seen && e.first_seen < g.first_seen) g.first_seen = e.first_seen;
     if (e.last_hit && e.last_hit > g.last_hit) g.last_hit = e.last_hit;
     if (e.odf_version && g._versions.indexOf(e.odf_version) < 0) g._versions.push(e.odf_version);
-    // Tag each hit with its version
-    (e.hits || []).forEach(function(h) { if (!h._ver) h._ver = e.odf_version||""; });
+    // Tag each hit with its version and cache key
+    (e.hits || []).forEach(function(h) { if (!h._ver) h._ver = e.odf_version||""; if (!h._ck) h._ck = e.cache_key||""; });
     g.hits = g.hits.concat(e.hits || []);
     if (e.jira_key) { g.jira_key = e.jira_key; g.bug_filing_status = e.bug_filing_status; }
   });
@@ -871,7 +871,8 @@ function renderCache() {
         }
         var jenkinsLink = h.jenkins_url ? '<a href="'+h.jenkins_url+'" target="_blank">jenkins</a>' : '';
         var verTag = h._ver ? '<span style="font-size:10px;color:var(--accent);font-weight:600">'+h._ver+'</span>' : '';
-        ul += '<li><span>'+fmtShort(h.hit_at)+'</span>'+verTag+'<span>Run: '+h.run_id+'</span><span>'+reportLink+'</span><span>'+jenkinsLink+'</span></li>';
+        var ckTag = h._ck ? '<span style="font-size:10px;color:var(--text2);font-family:monospace" title="'+h._ck+'">'+h._ck.slice(0,8)+'</span>' : '';
+        ul += '<li><span>'+fmtShort(h.hit_at)+'</span>'+verTag+ckTag+'<span>Run: '+h.run_id+'</span><span>'+reportLink+'</span><span>'+jenkinsLink+'</span></li>';
       });
       ul += '</ul>';
       dtd.innerHTML = ul;

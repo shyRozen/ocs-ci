@@ -565,6 +565,7 @@ function pollValidation(cacheKey) {
         var cellHtml = '<span class="badge badge-'+badgeCls+'">'+dec+'</span>';
         if (d.session_url) cellHtml += ' <a href="'+d.session_url+'" target="_blank" style="font-size:11px">session</a>';
         cellHtml += ' <a href="validation_viewer.html?key='+cacheKey+'" target="_blank" style="font-size:11px">report</a>';
+        cellHtml += ' <button onclick="event.stopPropagation();revalidate(\''+cacheKey+'\')" style="font-size:10px;padding:2px 6px;border:1px solid var(--orange);border-radius:3px;background:transparent;color:var(--orange);cursor:pointer;margin-left:4px">re-validate</button>';
         btn.parentNode.innerHTML = cellHtml;
         if (res) {
           res.innerHTML = buildValidationDetail(d);
@@ -683,6 +684,11 @@ function bulkValidateTogether() {
   });
   _selectedEntries = [];
   updateBulkBtn();
+}
+
+function revalidate(cacheKey) {
+  delete _validationResults[cacheKey];
+  triggerValidation(cacheKey, "");
 }
 
 // Sparkline: tiny bar chart of hits over time (last 12 weeks)
@@ -850,6 +856,7 @@ function renderCache() {
       vtd.innerHTML = '<span class="badge badge-'+(dec==="file"?"filed":dec==="reject"?"rejected":dec==="duplicate"?"duplicate":"pending")+'">'+dec+'</span>';
       if (vr.session_url) vtd.innerHTML += ' <a href="'+vr.session_url+'" target="_blank" style="font-size:11px">session</a>';
       vtd.innerHTML += ' <a href="validation_viewer.html?key='+e.cache_key+'" target="_blank" style="font-size:11px">report</a>';
+      vtd.innerHTML += ' <button onclick="event.stopPropagation();revalidate(\''+e.cache_key+'\')" style="font-size:10px;padding:2px 6px;border:1px solid var(--orange);border-radius:3px;background:transparent;color:var(--orange);cursor:pointer;margin-left:4px">re-validate</button>';
     } else {
       var vbtn = document.createElement("button");
       vbtn.id = "vbtn-" + e.cache_key;

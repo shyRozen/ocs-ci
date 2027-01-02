@@ -117,7 +117,7 @@ function render(d) {
 
   // Reclassification
   var rc = d.reclassification || {};
-  if (rc.recommended) {
+  if (rc.recommended || rc.new_category) {
     html += '<div class="card"><h2>Reclassification</h2>';
     html += '<div class="field"><div class="field-label">Recommended Category</div><div class="field-value"><span class="badge badge-'+esc(rc.new_category||"")+'">'+esc((rc.new_category||"").replace(/_/g," "))+'</span></div></div>';
     html += '<div class="field"><div class="field-label">Explanation</div><div class="field-value">' + esc(rc.explanation||"") + '</div></div>';
@@ -126,7 +126,7 @@ function render(d) {
 
   // Code Changes
   var cc = d.code_changes || {};
-  if (cc.needed) {
+  if (cc.needed || cc.file || cc.diff || cc.description) {
     html += '<div class="card"><h2>Code Changes Needed</h2>';
     if (cc.file) html += '<div class="field"><div class="field-label">File</div><div class="field-value"><code>' + esc(cc.file) + '</code></div></div>';
     if (cc.function) html += '<div class="field"><div class="field-label">Function</div><div class="field-value"><code>' + esc(cc.function) + '</code></div></div>';
@@ -138,7 +138,7 @@ function render(d) {
 
   // Report Updates
   var ru = d.report_updates || {};
-  if (ru.needed) {
+  if (ru.needed || ru.updated_root_cause || ru.notes) {
     html += '<div class="card"><h2>Report Updates</h2>';
     if (ru.updated_root_cause) html += '<div class="field"><div class="field-label">Updated Root Cause</div><div class="field-value">' + esc(ru.updated_root_cause) + '</div></div>';
     if (ru.updated_recommended_action) html += '<div class="field"><div class="field-label">Updated Action</div><div class="field-value">' + esc(ru.updated_recommended_action) + '</div></div>';

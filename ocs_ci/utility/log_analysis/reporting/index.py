@@ -269,7 +269,9 @@ def rebuild_cache_summary(sr: str, hr: str) -> int:
             cache_key = os.path.splitext(os.path.basename(cache_file))[0]
             analysis = data.get("analysis", {})
             hit_count = data.get("hit_count", 0)
-            hits = data.get("hits", [])
+            hits = sorted(
+                data.get("hits", []), key=lambda h: h.get("hit_at", "")
+            )
             ts = data.get("timestamp", 0)
 
             jira_key = data.get("jira_key", "")

@@ -487,11 +487,12 @@ function addReportRows() {
     cell(tr, e.ocs_version);
     cell(tr, e.ocp_version);
     cell(tr, e.platform);
-    var total = (e.passed||0)+(e.failed||0)+(e.errors||0)+(e.skipped||0);
+    var total = e.total || 0;
+    var passed = total - (e.failed||0) - (e.errors||0);
     cell(tr, total || "", "num");
-    var pr = total > 0 ? ((e.passed||0)/total*100).toFixed(0)+"%" : "";
+    var pr = total > 0 ? (passed/total*100).toFixed(0)+"%" : "";
     var prTd = cell(tr, pr, "num");
-    if (total > 0) { var pv=(e.passed||0)/total*100; prTd.style.color = pv>=90?"var(--green)":pv>=70?"var(--orange)":"var(--red)"; }
+    if (total > 0) { var pv=passed/total*100; prTd.style.color = pv>=90?"var(--green)":pv>=70?"var(--orange)":"var(--red)"; }
     cell(tr, e.failed, "num");
     cell(tr, e.errors, "num");
     var td = cell(tr,"");

@@ -335,9 +335,8 @@ def rebuild_cache_summary(sr: str, hr: str) -> int:
         canonical["hits"] = all_hits
         canonical["hit_count"] = len(all_hits)
         canonical["cache_keys"] = [e["cache_key"] for e in group]
-        if not canonical.get("first_seen") and all_hits:
-            canonical["first_seen"] = all_hits[0].get("hit_at", "")
         if all_hits:
+            canonical["first_seen"] = all_hits[0].get("hit_at", "")
             canonical["last_hit"] = all_hits[-1].get("hit_at", "")
         # Keep jira_key if any entry has one
         for e in group:

@@ -106,6 +106,13 @@ description to judge whether it describes the same underlying defect — not jus
    - Does the test code need changes? If so, describe what file, what function, and what to change.
    - Should the root cause or recommended action in the original report be updated?
 
+6. **Code changes — ALWAYS produce a unified diff** when `code_changes.needed` is true.
+   Do NOT write prose suggestions. Write an actual diff with `---`/`+++` headers, `@@` hunks,
+   `-` for removed lines, `+` for added lines, and context lines around the change.
+   If the OCS-CI source is accessible, read the actual file with `git show` to get correct
+   line numbers and surrounding context. If not accessible, still produce a best-effort diff
+   with realistic context lines.
+
 5. **Return your decision** as a JSON object (and nothing else after the JSON):
 
 ```json
@@ -134,7 +141,7 @@ description to judge whether it describes the same underlying defect — not jus
         "file": "tests/functional/path/to/test_file.py",
         "function": "test_function_name",
         "description": "What needs to change and why",
-        "diff": "Unified diff showing the change:\n--- a/tests/functional/path/to/test_file.py\n+++ b/tests/functional/path/to/test_file.py\n@@ -42,6 +42,7 @@ class TestExample:\n     @pytest.mark.polarion_id('OCS-1234')\n+    @skipif_ocs_version('>=4.19')\n     def test_example(self):"
+        "diff": "MUST be a real unified diff (not prose). Lines starting with - are removed, + are added. Example:\n--- a/tests/functional/path/to/test_file.py\n+++ b/tests/functional/path/to/test_file.py\n@@ -42,6 +42,8 @@ class TestExample:\n     @pytest.mark.polarion_id('OCS-1234')\n+    @skipif_ocs_version('>=4.19')\n     def test_example(self):\n-        old_code_line()\n+        new_code_line()\n+        additional_line()"
     },
     "report_updates": {
         "needed": true or false,

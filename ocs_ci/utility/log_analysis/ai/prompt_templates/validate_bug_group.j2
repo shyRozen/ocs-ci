@@ -74,7 +74,11 @@ Try at least 3 different search strategies. Read promising matches fully.
 
 5. **For duplicates**: What is the resolution status? Fixed in which version? What's the resolution path?
 
-6. **Return a JSON object** with a decision per cache key (and nothing else after the JSON):
+6. **Code changes — ALWAYS produce a unified diff** when `code_changes.needed` is true.
+   Use `---`/`+++` headers, `@@` hunks, `-` for removed lines, `+` for added lines.
+   Read the actual file with `git show` if accessible. No prose — real diff only.
+
+7. **Return a JSON object** with a decision per cache key (and nothing else after the JSON):
 
 ```json
 {
@@ -107,7 +111,7 @@ Try at least 3 different search strategies. Read promising matches fully.
                 "file": null,
                 "function": null,
                 "description": null,
-                "diff": "unified diff with +/- lines if code change needed, null otherwise"
+                "diff": "MUST be a real unified diff (not prose). Example:\n--- a/file.py\n+++ b/file.py\n@@ -10,3 +10,4 @@\n     existing_line()\n+    new_line()\n-    old_line()"
             },
             "report_updates": {
                 "needed": false,

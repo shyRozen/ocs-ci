@@ -178,7 +178,7 @@ a:hover { text-decoration: underline; }
         <th data-sort="run_date">Date</th><th data-sort="cluster">Cluster</th>
         <th data-sort="run_id">Run ID</th><th data-sort="build">Build</th>
         <th data-sort="ocs_version">ODF</th><th data-sort="ocp_version">OCP</th>
-        <th data-sort="platform">Platform</th><th data-sort="total" class="num">Total</th>
+        <th data-sort="platform">Platform</th><th data-sort="tier">Tier</th><th data-sort="total" class="num">Total</th>
         <th data-sort="pass_rate" class="num">Pass Rate</th><th data-sort="failed" class="num">Failed</th>
         <th data-sort="errors" class="num">Errors</th><th>Report</th>
       </tr></thead>
@@ -340,6 +340,14 @@ function reportHref(e) {
   return /^[\w.\-]+\/[\w.\-]+\/[\w.\-]+$/.test(e.report || "") ? e.report : "";
 }
 
+function tierLabel(e) {
+  var c = e.cluster || e.test_name || "";
+  var m = c.match(/t([1-4])[a-c]?$/);
+  var tier = m ? "T"+m[1] : "";
+  var u = (e.report && e.report.indexOf("upgrade") >= 0) ? "U" : "";
+  return tier + (tier && u ? " " : "") + u;
+}
+
 var _nullEl = {value:"",textContent:"",addEventListener:function(){},innerHTML:"",classList:{add:function(){},remove:function(){},contains:function(){return false}}};
 function $(id) { return (typeof document !== "undefined" && document.getElementById(id)) || _nullEl; }
 
@@ -451,7 +459,7 @@ var rAll=[], rFound=[], rShown=0, rObserver=null;
 function initReports() {
   loadJson("reports_index.json").then(function(data) {
     rAll = sortEntries(data);
-    rAll.forEach(function(e) { e._h = haystack(e); });
+    rAll.forEach(function(e) { e._tier = tierLabel(e); e._h = haystack(e) + " " + (e._tier||"").toLowerCase(); });
     renderReports();
     updateHeaderStats(rAll.length);
   }).catch(function(err) { $("reports-error").textContent = "Could not load reports: "+err.message; });
@@ -487,6 +495,7 @@ function addReportRows() {
     cell(tr, e.ocs_version);
     cell(tr, e.ocp_version);
     cell(tr, e.platform);
+    cell(tr, e._tier || "");
     var total = e.total || 0;
     var passed = total - (e.failed||0) - (e.errors||0);
     cell(tr, total || "", "num");
@@ -923,7 +932,9 @@ function renderCache() {
         var jenkinsLink = h.jenkins_url ? '<a href="'+h.jenkins_url+'" target="_blank">jenkins</a>' : '';
         var verTag = h._ver ? '<span style="font-size:10px;color:var(--accent);font-weight:600">'+h._ver+'</span>' : '';
         var ckTag = h._ck ? '<span style="font-size:10px;color:var(--text2);font-family:monospace" title="'+h._ck+'">'+h._ck.slice(0,8)+'</span>' : '';
-        ul += '<li><span>'+fmtShort(h.hit_at)+'</span>'+verTag+ckTag+'<span>Run: '+h.run_id+'</span><span>'+reportLink+'</span><span>'+jenkinsLink+'</span></li>';
+        var hitTier = '';
+        if (h.report_url) { var tm=h.report_url.match(/t([1-4])[a-c]?\//); if(tm) hitTier='<span style="font-size:10px;font-weight:600;color:var(--orange)">T'+tm[1]+'</span>'; if(h.report_url.indexOf("upgrade")>=0) hitTier+='<span style="font-size:10px;font-weight:600;color:var(--purple)">U</span>'; }
+        ul += '<li><span>'+fmtShort(h.hit_at)+'</span>'+verTag+hitTier+ckTag+'<span>Run: '+h.run_id+'</span><span>'+reportLink+'</span><span>'+jenkinsLink+'</span></li>';
       });
       ul += '</ul>';
       dtd.innerHTML = ul;
